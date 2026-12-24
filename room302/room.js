@@ -1858,15 +1858,45 @@ var Room = (function () {
     };
     mats.phoneScreen.emissiveMap = mats.phoneScreen.map;
 
-    loadArtTexture('floor', { repeatX: 0.55, material: mats.floor, color: 0xffffff });
-    loadArtTexture('entry', { repeatX: 0.9, material: mats.entryTile, color: 0xffffff });
-    loadArtTexture('ktile', { repeatX: 1, material: mats.kitchenTile, color: 0xffffff });
-    loadArtTexture('wall', { repeatX: 0.8, material: mats.wall, color: 0xffffff });
-    loadArtTexture('wall', { repeatX: 0.8, material: mats.backWall, color: 0xc9a77c });
-    loadArtTexture('wood', { repeatX: 1.1, material: mats.woodDark, color: 0xa39a92 });
-    loadArtTexture('wood', { repeatX: 1.1, material: mats.woodMid, color: 0xffffff });
+    var hasSurface = typeof Surface !== 'undefined' && Surface;
+    function reliefOnLoad(mat, opts) {
+      return function (tex) {
+        if (hasSurface && typeof Surface.relief === 'function') {
+          Surface.relief(mat, tex, opts);
+        }
+      };
+    }
+
+    loadArtTexture('floor', { repeatX: 0.55, material: mats.floor, color: 0xffffff, onLoad: reliefOnLoad(mats.floor, { bump: 0.8, rough: 1.05 }) });
+    loadArtTexture('entry', { repeatX: 0.9, material: mats.entryTile, color: 0xffffff, onLoad: reliefOnLoad(mats.entryTile, { bump: 3.5, rough: 1.5 }) });
+    loadArtTexture('ktile', { repeatX: 1, material: mats.kitchenTile, color: 0xffffff, onLoad: reliefOnLoad(mats.kitchenTile, { bump: 2.5, rough: 0.5 }) });
+    loadArtTexture('wall', { repeatX: 0.8, material: mats.wall, color: 0xffffff, onLoad: reliefOnLoad(mats.wall, { bump: 2.2 }) });
+    loadArtTexture('wall', { repeatX: 0.8, material: mats.backWall, color: 0xc9a77c, onLoad: reliefOnLoad(mats.backWall, { bump: 2.2 }) });
+    loadArtTexture('wood', { repeatX: 1.1, material: mats.woodDark, color: 0xa39a92, onLoad: reliefOnLoad(mats.woodDark, { bump: 0.9, rough: 1.3 }) });
+    loadArtTexture('wood', { repeatX: 1.1, material: mats.woodMid, color: 0xffffff, onLoad: reliefOnLoad(mats.woodMid, { bump: 0.9, rough: 1.3 }) });
     loadArtTexture('alley', { repeatX: 1, material: mats.nightWindow, color: 0xd8d8d8 });
-    loadArtTexture('card', { repeatX: 2.6, material: mats.cardboard, color: 0xffffff });
+    loadArtTexture('card', { repeatX: 2.6, material: mats.cardboard, color: 0xffffff, onLoad: reliefOnLoad(mats.cardboard, { bump: 2 }) });
+
+    var surface = (hasSurface && typeof Surface.create === 'function')
+      ? Surface.create({
+          THREE: THREE,
+          art: (typeof SURFACE_ART !== 'undefined' && SURFACE_ART) ? SURFACE_ART : {},
+          anisotropy: renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4,
+          onTexture: function (tex) {
+            sharedTex.push(tex);
+          },
+          onReady: renderOnce
+        })
+      : null;
+
+    if (surface) {
+      surface.cover(mats.ceiling, { key: 'ceiling', repeat: 0.75, bump: 1.8, color: 0xa8a8a2 });
+      surface.cover(mats.molding, { key: 'steel', repeat: 1.2, bump: 0.6, color: 0x70665a });
+      surface.cover(mats.ironFrame, { key: 'steel', repeat: 1.6, bump: 1, rough: 0.9, color: 0x3a4045 });
+      surface.cover(mats.cabinet, { key: 'steel', repeat: 1.2, bump: 0.7, color: 0x63736e });
+      surface.cover(mats.fridge, { key: 'steel', repeat: 1.1, bump: 0.35, noMap: true });
+      surface.cover(mats.counterTop, { key: 'curb', repeat: 1.6, bump: 0.6, rough: 0.8, color: 0xd8d6cf });
+    }
 
     buildShell(mats);
     buildInnerDoorAndMan(mats);
@@ -1875,6 +1905,9 @@ var Room = (function () {
     buildEastSide(mats);
     buildFrontEntry(mats);
     buildLights();
+    if (surface && typeof surface.projectScene === 'function') {
+      surface.projectScene(scene);
+    }
     updateManBillboard(0);
 
     resize();
