@@ -332,6 +332,11 @@ button:focus-visible,
   padding: calc(8px + var(--safe-top)) calc(18px + var(--safe-right)) 6px calc(36px + var(--safe-left));
 }
 
+.stage--gameover .topbar {
+  background-color: var(--black);
+  padding-bottom: 6px;
+}
+
 .stage--case .topbar-btn,
 .stage--points .topbar-btn {
   background-color: transparent;
@@ -908,6 +913,139 @@ button:focus-visible,
   border-color: #262626;
 }
 
+.gameover-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  background-color: var(--black);
+  color: var(--white);
+  padding:
+    calc(72px + var(--safe-top))
+    calc(20px + var(--safe-right))
+    calc(24px + var(--safe-bottom))
+    calc(20px + var(--safe-left));
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-top: calc(68px + var(--safe-top));
+  animation: gameoverFadeIn 0.3s ease-out both;
+}
+
+@keyframes gameoverFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.gameover-inner {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: var(--max-ui);
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+.gameover-label {
+  width: 100%;
+  padding: 24px 20px;
+  background-color: var(--white);
+  color: var(--black);
+}
+
+.gameover-title {
+  margin: 0 0 12px;
+  font-family: 'Nanum Myeongjo Case', serif;
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  color: var(--black);
+  word-break: keep-all;
+}
+
+.gameover-title:focus {
+  outline: none;
+}
+
+.gameover-title:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.gameover-reason {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--black);
+  word-break: keep-all;
+}
+
+.gameover-hint {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--white);
+  word-break: keep-all;
+}
+
+.gameover-note {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--paper);
+  word-break: keep-all;
+}
+
+.gameover-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.gameover-actions .btn {
+  width: 100%;
+  min-height: 52px;
+}
+
+.gameover-actions .btn-primary {
+  background-color: var(--white);
+  color: var(--black);
+  border: 2px solid var(--white);
+}
+
+.gameover-actions .btn-primary:active {
+  background-color: var(--paper);
+  border-color: var(--paper);
+  color: var(--black);
+}
+
+.gameover-actions .btn-secondary {
+  background-color: var(--black);
+  color: var(--white);
+  border: 2px solid var(--white);
+}
+
+.gameover-actions .btn-secondary:active {
+  background-color: var(--ink-body);
+  border-color: var(--white);
+  color: var(--white);
+}
+
 .ending-screen {
   position: absolute;
   inset: 0;
@@ -1235,6 +1373,12 @@ button:focus-visible,
   }
 }
 
+@media (max-width: 380px) {
+  .gameover-title {
+    font-size: 34px;
+  }
+}
+
 @media (max-height: 640px) {
   .topbar {
     padding: calc(8px + var(--safe-top)) var(--safe-right) 0 var(--safe-left);
@@ -1246,6 +1390,34 @@ button:focus-visible,
   .stage--case .topbar,
   .stage--points .topbar {
     padding: calc(6px + var(--safe-top)) calc(18px + var(--safe-right)) 4px calc(36px + var(--safe-left));
+  }
+  .stage--gameover .topbar {
+    padding-bottom: 4px;
+  }
+  .gameover-screen {
+    padding:
+      calc(64px + var(--safe-top))
+      calc(18px + var(--safe-right))
+      calc(18px + var(--safe-bottom))
+      calc(18px + var(--safe-left));
+    scroll-padding-top: calc(60px + var(--safe-top));
+  }
+  .gameover-inner {
+    gap: 10px;
+  }
+  .gameover-label {
+    padding: 18px 18px;
+  }
+  .gameover-title {
+    margin-bottom: 8px;
+  }
+  .gameover-actions {
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .gameover-actions .btn {
+    min-height: 48px;
+    padding: 10px 16px;
   }
   .toast {
     top: calc(58px + var(--safe-top));
@@ -1454,6 +1626,7 @@ button:focus-visible,
   .dialogue-next,
   .drawer-backdrop,
   .drawer-panel,
+  .gameover-screen,
   .final-stamp,
   .scene-flash,
   .scene-flash.is-flashing {

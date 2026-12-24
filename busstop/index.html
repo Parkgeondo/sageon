@@ -71,6 +71,21 @@
       </div>
     </section>
 
+    <section id="gameover-screen" class="gameover-screen" hidden aria-labelledby="gameover-title">
+      <div class="gameover-inner">
+        <div class="gameover-label">
+          <h2 id="gameover-title" class="gameover-title" tabindex="-1"></h2>
+          <p id="gameover-reason" class="gameover-reason"></p>
+        </div>
+        <p id="gameover-hint" class="gameover-hint"></p>
+        <p id="gameover-note" class="gameover-note"></p>
+        <div class="gameover-actions">
+          <button id="btn-gameover-retry" class="btn btn-primary" type="button"></button>
+          <button id="btn-gameover-restart" class="btn btn-secondary" type="button"></button>
+        </div>
+      </div>
+    </section>
+
     <section id="ending-screen" class="ending-screen" hidden role="button" tabindex="0" aria-label="다음으로 넘기기">
       <p id="ending-text" class="ending-text"></p>
     </section>
