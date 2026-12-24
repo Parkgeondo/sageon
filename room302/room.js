@@ -14,6 +14,9 @@ var Room = (function () {
   var DOOR_OPEN_BASE = (68 * Math.PI) / 180;
   var DOOR_OPEN_WIDE = (82 * Math.PI) / 180;
   var MAN_POS_ROOM = { x: 0.95, y: 0, z: -3.08 };
+  var MAN_POS_DOOR = { x: 0.92, y: 0, z: -2.34 };
+  var ROOM_BACK_LIGHT_BASE = 2.8;
+  var TENSION_DURATION = 1.2;
   var BASE_EXPOSURE = 1.28;
   var SHOE_ASPECT = 900 / 482;
   var MAN_SWAP_OUT = 0.16;
@@ -25,6 +28,8 @@ var Room = (function () {
   var camera = null;
   var running = false;
   var hiddenPaused = false;
+  var hiddenAt = 0;
+  var hiddenAccumMs = 0;
   var rafId = 0;
   var lastTime = 0;
   var elapsed = 0;
@@ -52,19 +57,31 @@ var Room = (function () {
 
   var manGroup = null;
   var manPivot = null;
-  var manArt = null;
   var manMat = null;
   var manBill = null;
   var manBlob = null;
-  var manMotion = null;
-  var manArtCur = 'man';
-  var manArtTarget = 'man';
+  var manHitMesh = null;
+  var manSheets = {};
+  var manAct = null;
+  var manSheetName = null;
+  var manCutIndex = 0;
+  var manLoopCur = 'room';
+  var manLoopTarget = 'room';
   var manSwap = null;
   var blobTex = null;
   var artImageCache = {};
   var manDoorPivot = null;
   var manAnim = null;
   var manState = 'room';
+  var roomBackLight = null;
+  var roomBackLightScale = 1;
+  var roomBackLightAnim = null;
+  var tensionCur = 0;
+  var tensionTarget = 0;
+  var tensionAnim = null;
+  var tensionEl = null;
+  var tmpViewVec = null;
+  var tmpProjVec = null;
   var callSafeArea = null;
   var callEvalCam = null;
   var callEvalPts = null;
@@ -605,84 +622,6 @@ var Room = (function () {
     return registerTex(c, 1, 1, true);
   }
 
-  function makeManSilhouetteTexture() {
-    var c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 488;
-    var ctx = c.getContext('2d');
-    ctx.clearRect(0, 0, 256, 488);
-    ctx.fillStyle = '#0b0908';
-
-    // 머리 (발바닥 y=483, 머리 꼭대기 y=9 -> 높이 474/488*1.8125 = 1.760m)
-    ctx.beginPath();
-    ctx.ellipse(128, 41, 24, 32, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 목
-    ctx.beginPath();
-    ctx.moveTo(116, 68);
-    ctx.lineTo(140, 68);
-    ctx.quadraticCurveTo(142, 86, 148, 96);
-    ctx.lineTo(108, 96);
-    ctx.quadraticCurveTo(114, 86, 116, 68);
-    ctx.closePath();
-    ctx.fill();
-
-    // 어깨 + 몸통 + 양팔 + 양다리 (부드러운 윤곽, 몸통과 팔 사이 좁은 틈)
-    ctx.beginPath();
-    ctx.moveTo(108, 95);
-    // 왼쪽 어깨와 왼팔 바깥쪽
-    ctx.quadraticCurveTo(80, 96, 69, 112);
-    ctx.quadraticCurveTo(60, 128, 56, 166);
-    ctx.quadraticCurveTo(51, 206, 48, 248);
-    ctx.quadraticCurveTo(47, 268, 55, 276);
-    ctx.quadraticCurveTo(64, 278, 69, 266);
-    ctx.quadraticCurveTo(73, 250, 74, 232);
-    ctx.quadraticCurveTo(76, 194, 82, 160);
-    // 몸통과 왼팔 사이 틈
-    ctx.quadraticCurveTo(85, 142, 88, 134);
-    ctx.quadraticCurveTo(91, 162, 92, 198);
-    // 왼쪽 엉덩이와 왼다리 바깥쪽
-    ctx.quadraticCurveTo(90, 234, 91, 276);
-    ctx.quadraticCurveTo(91, 336, 93, 396);
-    ctx.quadraticCurveTo(94, 438, 91, 466);
-    ctx.quadraticCurveTo(84, 476, 79, 480);
-    ctx.quadraticCurveTo(80, 484, 96, 484);
-    ctx.quadraticCurveTo(112, 484, 114, 476);
-    ctx.quadraticCurveTo(115, 456, 115, 426);
-    ctx.quadraticCurveTo(118, 360, 122, 294);
-    // 가랑이
-    ctx.quadraticCurveTo(124, 270, 128, 270);
-    ctx.quadraticCurveTo(132, 270, 134, 294);
-    // 오른다리 안쪽 ~ 발
-    ctx.quadraticCurveTo(138, 360, 141, 426);
-    ctx.quadraticCurveTo(141, 456, 142, 476);
-    ctx.quadraticCurveTo(144, 484, 160, 484);
-    ctx.quadraticCurveTo(176, 484, 177, 480);
-    ctx.quadraticCurveTo(172, 476, 165, 466);
-    // 오른다리 바깥쪽과 오른쪽 엉덩이
-    ctx.quadraticCurveTo(162, 438, 163, 396);
-    ctx.quadraticCurveTo(165, 336, 165, 276);
-    ctx.quadraticCurveTo(166, 234, 164, 198);
-    // 몸통과 오른팔 사이 틈
-    ctx.quadraticCurveTo(165, 162, 168, 134);
-    ctx.quadraticCurveTo(171, 142, 174, 160);
-    ctx.quadraticCurveTo(180, 194, 182, 232);
-    ctx.quadraticCurveTo(183, 250, 187, 266);
-    ctx.quadraticCurveTo(192, 278, 201, 276);
-    ctx.quadraticCurveTo(209, 268, 208, 248);
-    ctx.quadraticCurveTo(205, 206, 200, 166);
-    ctx.quadraticCurveTo(196, 128, 187, 112);
-    ctx.quadraticCurveTo(176, 96, 148, 95);
-    ctx.closePath();
-    ctx.fill();
-
-    var tex = registerTex(c, 0, 0, true);
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
-  }
-
   function makeShoesFallbackTexture() {
     var c = document.createElement('canvas');
     c.width = 512;
@@ -995,53 +934,138 @@ var Room = (function () {
     manGroup.rotation.y = -0.15;
     scene.add(manGroup);
 
-    var manFallbackTex = makeManSilhouetteTexture();
-    manArt = { man: manFallbackTex, near: manFallbackTex };
     manMat = trackMat(new THREE.MeshBasicMaterial({
-      map: manFallbackTex,
+      map: null,
       transparent: true,
       alphaTest: 0.05,
       toneMapped: false,
       side: THREE.DoubleSide
     }));
-    var manGeo = trackGeo(new THREE.PlaneGeometry(0.950, 1.8125, 24, 48));
-    manMotion = (typeof ManMotion !== 'undefined' && ManMotion && typeof ManMotion.create === 'function')
-      ? ManMotion.create(manGeo)
-      : null;
+    var manGeo = trackGeo(new THREE.PlaneGeometry(0.6473, 1.780));
     var manPlane = new THREE.Mesh(manGeo, manMat);
-    manPlane.position.y = 0.888;
+    manPlane.position.y = 0.880;
     manPlane.castShadow = true;
 
     manBill = new THREE.Group();
     manBill.add(manPlane);
-    manBill.visible = true;
+    manBill.visible = false;
     scene.add(manBill);
 
     manBlob = addShadowBlob(MAN_POS_ROOM.x, 0.004, MAN_POS_ROOM.z + 0.03, 0.62, 0.34, 0.75);
-    manBlob.visible = true;
+    manBlob.visible = false;
 
-    manArtCur = 'man';
-    manArtTarget = 'man';
-    manSwap = null;
+    manHitMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.68, 1.80, 0.30)),
+      trackMat(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    manHitMesh.position.set(MAN_POS_ROOM.x, 0.90, MAN_POS_ROOM.z);
+    manHitMesh.userData.pickId = 'room';
+    manHitMesh.userData.isManHit = true;
+    scene.add(manHitMesh);
+    pickables.push(manHitMesh);
 
-    loadArtTexture('man', {
-      wrapS: THREE.ClampToEdgeWrapping,
-      wrapT: THREE.ClampToEdgeWrapping,
-      onLoad: function (tex) {
-        manArt.man = tex;
-        updateManBillboard(0);
+    manSheets = {};
+    resetManAct();
+
+    var actData = (typeof STORY !== 'undefined' && STORY && STORY.manAct) || {};
+    var sheetKeys = {};
+    var motions = actData.motions || {};
+    var motionNames = Object.keys(motions);
+    for (var mi = 0; mi < motionNames.length; mi++) {
+      var m = motions[motionNames[mi]];
+      if (m && m.sheet) {
+        sheetKeys[m.sheet] = true;
       }
-    });
-    loadArtTexture('near', {
-      wrapS: THREE.ClampToEdgeWrapping,
-      wrapT: THREE.ClampToEdgeWrapping,
-      onLoad: function (tex) {
-        manArt.near = tex;
-        updateManBillboard(0);
-      }
+    }
+    Object.keys(sheetKeys).forEach(function (sheetKey) {
+      loadArtTexture(sheetKey, {
+        wrapS: THREE.ClampToEdgeWrapping,
+        wrapT: THREE.ClampToEdgeWrapping,
+        repeatX: 1 / 5,
+        repeatY: 1 / 2,
+        onLoad: function (tex) {
+          manSheets[sheetKey] = tex;
+          if (renderer && typeof renderer.initTexture === 'function') {
+            renderer.initTexture(tex);
+          }
+          applyManSheetCut();
+          updateManBillboard(0);
+        }
+      });
     });
 
     addPickable('room', 0.96, 2.02, 0.45, 0.78, 1.05, -2.55, { x: 0.92, y: 1.32, z: -2.55 });
+  }
+
+  function resetManAct() {
+    var actData = (typeof STORY !== 'undefined' && STORY && STORY.manAct) || {};
+    manSheetName = null;
+    manCutIndex = 0;
+    manLoopCur = 'room';
+    manLoopTarget = 'room';
+    manSwap = null;
+    if (manMat) {
+      manMat.color.setScalar(1);
+    }
+    manAct = (typeof ManAct !== 'undefined' && ManAct && typeof ManAct.create === 'function')
+      ? ManAct.create({
+          data: actData,
+          onCut: handleManCut,
+          onAction: function () {}
+        })
+      : null;
+    if (manAct) {
+      manAct.setStill(reducedMotion);
+      manAct.setLoop('room');
+    }
+    updateManBillboard(0);
+    renderOnce();
+  }
+
+  function applyManSheetCut() {
+    if (!manMat || !manSheetName) {
+      return null;
+    }
+    var tex = manSheets[manSheetName] || null;
+    if (!tex) {
+      return null;
+    }
+    var c = clamp(Math.floor(manCutIndex) || 0, 0, 9);
+    tex.offset.set((c % 5) / 5, 1 - (Math.floor(c / 5) + 1) / 2);
+    if (manMat.map !== tex) {
+      manMat.map = tex;
+      manMat.needsUpdate = true;
+    }
+    return tex;
+  }
+
+  function handleManCut(sheet, cut) {
+    manSheetName = sheet;
+    manCutIndex = cut;
+    applyManSheetCut();
+    renderOnce();
+  }
+
+  function syncRoomTargets() {
+    if (!manGroup) {
+      return;
+    }
+    if (manHitMesh) {
+      manHitMesh.position.set(manGroup.position.x, manGroup.position.y + 0.90, manGroup.position.z);
+      if (manBill) {
+        manHitMesh.rotation.y = manBill.rotation.y;
+      }
+    }
+    if (manState === 'room' || manState === 'door') {
+      if (anchors.room) {
+        anchors.room.set(manGroup.position.x, 1.32, Math.max(-2.55, manGroup.position.z));
+      }
+      if (FOCUS_POSES.room) {
+        FOCUS_POSES.room.look.x = manGroup.position.x;
+        FOCUS_POSES.room.look.y = 1.34;
+        FOCUS_POSES.room.look.z = manGroup.position.z;
+      }
+    }
   }
 
   function updateManBillboard(dt) {
@@ -1054,14 +1078,20 @@ var Room = (function () {
 
     if (manSwap) {
       if (reducedMotion || !manGroup.visible) {
-        manArtCur = manArtTarget;
+        manLoopCur = manLoopTarget;
+        if (manAct) {
+          manAct.setLoop(manLoopCur);
+        }
         manSwap = null;
         brightness = 1;
       } else if (manSwap.phase === 'out') {
         manSwap.elapsed += step;
         if (manSwap.elapsed >= MAN_SWAP_OUT) {
           var overflow = manSwap.elapsed - MAN_SWAP_OUT;
-          manArtCur = manArtTarget;
+          manLoopCur = manLoopTarget;
+          if (manAct) {
+            manAct.setLoop(manLoopCur);
+          }
           if (overflow >= MAN_SWAP_IN) {
             manSwap = null;
             brightness = 1;
@@ -1085,12 +1115,11 @@ var Room = (function () {
 
     manMat.color.setScalar(brightness);
 
-    var activeTex = (manArt && manArt[manArtCur]) || null;
-    if (manMat.map !== activeTex) {
-      manMat.map = activeTex;
-      manMat.needsUpdate = true;
+    if (manAct && manGroup.visible && !manSwap && step > 0) {
+      manAct.update(step);
     }
 
+    var activeTex = applyManSheetCut();
     var visible = !!(manGroup.visible && activeTex);
     manBill.visible = visible;
     manBlob.visible = visible;
@@ -1099,10 +1128,7 @@ var Room = (function () {
     if (curPos) {
       manBill.rotation.y = Math.atan2(curPos.x - manBill.position.x, curPos.z - manBill.position.z);
     }
-    if (manMotion) {
-      manMotion.setPose(manArtCur);
-      manMotion.update(step, !reducedMotion && visible && !manSwap);
-    }
+    syncRoomTargets();
   }
 
   function buildKitchenCounter(mats) {
@@ -1567,7 +1593,7 @@ var Room = (function () {
     scene.add(doorSpot.target);
 
     // 방 안쪽 보조등 (그림자 없음)
-    var roomBackLight = new THREE.PointLight(0xffb45e, 2.8, 4.2, 1.5);
+    roomBackLight = new THREE.PointLight(0xffb45e, ROOM_BACK_LIGHT_BASE, 4.2, 1.5);
     roomBackLight.position.set(0.92, 1.85, -3.65);
     scene.add(roomBackLight);
 
@@ -1606,6 +1632,12 @@ var Room = (function () {
     scene.add(policeDoorLight);
   }
 
+  function applyTensionOverlay() {
+    if (tensionEl) {
+      tensionEl.style.opacity = String(tensionCur);
+    }
+  }
+
   function applyFov() {
     if (!camera || !canvas) {
       return;
@@ -1614,13 +1646,14 @@ var Room = (function () {
     var h = canvas.clientHeight || window.innerHeight;
     var aspect = w / Math.max(1, h);
     camera.aspect = aspect;
+    var baseFov = 58;
     if (aspect < 1) {
       var hfovRad = (58 * Math.PI) / 180;
       var vfovDeg = (2 * Math.atan(Math.tan(hfovRad / 2) / aspect) * 180) / Math.PI;
-      camera.fov = clamp(vfovDeg, 58, 102);
-    } else {
-      camera.fov = 58;
+      baseFov = clamp(vfovDeg, 58, 102);
     }
+    var narrow = (!reducedMotion && isFocused && focusedId === 'call') ? tensionCur * 5 : 0;
+    camera.fov = Math.max(20, baseFov - narrow);
     camera.updateProjectionMatrix();
   }
 
@@ -1630,10 +1663,48 @@ var Room = (function () {
       reducedMotion = !!motionQuery.matches;
       var handler = function (e) {
         reducedMotion = !!e.matches;
-        if (reducedMotion && manMotion) {
-          manMotion.update(0, false);
-          renderOnce();
+        if (manAct) {
+          manAct.setStill(reducedMotion);
         }
+        if (reducedMotion) {
+          tensionCur = tensionTarget;
+          tensionAnim = null;
+          applyTensionOverlay();
+          if (roomBackLightAnim) {
+            roomBackLightScale = roomBackLightAnim.endVal;
+            roomBackLightAnim = null;
+            if (roomBackLight) {
+              roomBackLight.intensity = ROOM_BACK_LIGHT_BASE * roomBackLightScale;
+            }
+          }
+          if (manAnim) {
+            if (manGroup) {
+              manGroup.position.copy(manAnim.endPos);
+            }
+            manAnim = null;
+          }
+          doorAngleCur = doorAngleTarget;
+          doorAngleStart = doorAngleTarget;
+          if (manDoorPivot) {
+            manDoorPivot.rotation.y = doorAngleCur;
+          }
+          if (manSwap) {
+            manLoopCur = manLoopTarget;
+            if (manAct) {
+              manAct.setLoop(manLoopCur);
+            }
+            manSwap = null;
+            if (manMat) {
+              manMat.color.setScalar(1);
+            }
+          }
+        }
+        updateManBillboard(0);
+        applyFov();
+        if (isFocused && focusedId === 'call') {
+          updateCallCameraPitch(false);
+        }
+        renderOnce();
       };
       if (motionQuery.addEventListener) {
         motionQuery.addEventListener('change', handler);
@@ -1643,14 +1714,35 @@ var Room = (function () {
     }
   }
 
+  function activeNowMs(nowMs) {
+    var base = (typeof nowMs === 'number' && isFinite(nowMs)) ? nowMs : performance.now();
+    if (hiddenPaused && hiddenAt > 0) {
+      return hiddenAt - hiddenAccumMs;
+    }
+    return base - hiddenAccumMs;
+  }
+
   function handleVisibility() {
-    hiddenPaused = document.hidden;
-    if (!hiddenPaused && running && !rafId) {
-      lastTime = performance.now();
-      rafId = requestAnimationFrame(tick);
-    } else if (hiddenPaused && rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
+    var nowMs = performance.now();
+    var wasHidden = hiddenPaused;
+    hiddenPaused = !!document.hidden;
+    if (hiddenPaused) {
+      if (!wasHidden) {
+        hiddenAt = nowMs;
+      }
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    } else {
+      if (wasHidden && hiddenAt > 0) {
+        hiddenAccumMs += Math.max(0, nowMs - hiddenAt);
+      }
+      hiddenAt = 0;
+      if (running && !rafId) {
+        lastTime = nowMs;
+        rafId = requestAnimationFrame(tick);
+      }
     }
   }
 
@@ -1662,6 +1754,10 @@ var Room = (function () {
     if (!canvas) {
       return false;
     }
+    tensionEl = document.getElementById('tension-vignette');
+    hiddenPaused = !!document.hidden;
+    hiddenAt = hiddenPaused ? performance.now() : 0;
+    hiddenAccumMs = 0;
     readReducedMotion();
 
     try {
@@ -1706,6 +1802,8 @@ var Room = (function () {
     callEvalPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     callCamSpaceVec = new THREE.Vector3();
     callProjVec = new THREE.Vector3();
+    tmpViewVec = new THREE.Vector3();
+    tmpProjVec = new THREE.Vector3();
     lookTargetVec = new THREE.Vector3();
     lookMatrix = new THREE.Matrix4();
     lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -2052,6 +2150,7 @@ var Room = (function () {
     }
     isFocused = true;
     focusedId = id;
+    applyFov();
     velYaw = 0;
     velPitch = 0;
 
@@ -2103,6 +2202,7 @@ var Room = (function () {
     preFocusState = null;
     isFocused = false;
     focusedId = null;
+    applyFov();
     velYaw = 0;
     velPitch = 0;
     var endPos;
@@ -2194,10 +2294,32 @@ var Room = (function () {
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
     var hits = raycaster.intersectObjects(pickables, false);
-    if (hits.length > 0 && hits[0].object && hits[0].object.userData.pickId) {
-      return hits[0].object.userData.pickId;
+    for (var i = 0; i < hits.length; i++) {
+      var obj = hits[i].object;
+      if (!obj || !obj.userData.pickId) {
+        continue;
+      }
+      if (obj.userData.isManHit && (!manBill || !manBill.visible)) {
+        continue;
+      }
+      return obj.userData.pickId;
     }
     return null;
+  }
+
+  function pickMan(clientX, clientY) {
+    if (!canvas || !camera || !raycaster || !manHitMesh || !manBill || !manBill.visible) {
+      return false;
+    }
+    var rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return false;
+    }
+    pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    var hits = raycaster.intersectObject(manHitMesh, false);
+    return hits.length > 0;
   }
 
   function screenPosition(id) {
@@ -2232,28 +2354,31 @@ var Room = (function () {
       return;
     }
     var nextState = state === 'door' ? 'door' : (state === 'near' ? 'near' : 'room');
-    var nextArt = nextState === 'near' ? 'near' : 'man';
+    var nextLoop = nextState;
     manState = nextState;
     manGroup.visible = true;
 
     var swapImmediate = !!instant || reducedMotion || wasGone;
     if (swapImmediate) {
-      manArtCur = nextArt;
-      manArtTarget = nextArt;
+      manLoopCur = nextLoop;
+      manLoopTarget = nextLoop;
       manSwap = null;
+      if (manAct) {
+        manAct.setLoop(nextLoop);
+      }
       if (manMat) {
         manMat.color.setScalar(1);
       }
     } else if (!manSwap) {
-      if (nextArt !== manArtCur) {
-        manArtTarget = nextArt;
+      if (nextLoop !== manLoopCur) {
+        manLoopTarget = nextLoop;
         manSwap = { phase: 'out', elapsed: 0 };
       }
     } else if (manSwap.phase === 'out') {
-      manArtTarget = nextArt;
+      manLoopTarget = nextLoop;
     } else {
-      manArtTarget = nextArt;
-      if (nextArt !== manArtCur) {
+      manLoopTarget = nextLoop;
+      if (nextLoop !== manLoopCur) {
         var curB = clamp(manSwap.elapsed / MAN_SWAP_IN, 0, 1);
         manSwap = { phase: 'out', elapsed: (1 - curB) * MAN_SWAP_OUT };
       }
@@ -2261,7 +2386,7 @@ var Room = (function () {
 
     var targetPos;
     if (state === 'door') {
-      targetPos = new THREE.Vector3(0.92, 0, -2.34);
+      targetPos = new THREE.Vector3(MAN_POS_DOOR.x, MAN_POS_DOOR.y, MAN_POS_DOOR.z);
       doorAngleTarget = DOOR_OPEN_WIDE;
     } else if (state === 'near') {
       // 플레이어 (0.25, 1.5, 0.5)로부터 약 1.5m
@@ -2317,14 +2442,173 @@ var Room = (function () {
     }
   }
 
-  function setBlackout(val) {
+  function setBlackout(val, instant) {
     blackoutValue = clamp(Number(val) || 0, 0, 1);
     if (canvas) {
+      canvas.style.transition = instant ? 'filter 0.35s ease' : '';
       canvas.style.opacity = String(1 - blackoutValue);
     }
     if (renderer) {
       renderer.toneMappingExposure = BASE_EXPOSURE * (1 - blackoutValue * 0.85);
     }
+  }
+
+  function setTension(v, instant, duration) {
+    var next = clamp(Number(v) || 0, 0, 1);
+    tensionTarget = next;
+    var isInstant = false;
+    var dur = TENSION_DURATION;
+    if (typeof instant === 'number' && isFinite(instant)) {
+      if (instant <= 0) {
+        isInstant = true;
+      } else {
+        dur = instant;
+      }
+    } else {
+      isInstant = !!instant;
+      if (typeof duration === 'number' && isFinite(duration)) {
+        if (duration <= 0) {
+          isInstant = true;
+        } else {
+          dur = duration;
+        }
+      }
+    }
+    if (reducedMotion || isInstant || !running) {
+      tensionCur = next;
+      tensionAnim = null;
+      applyTensionOverlay();
+      applyFov();
+      if (isFocused && focusedId === 'call') {
+        updateCallCameraPitch(false);
+      }
+      renderOnce();
+      return;
+    }
+    if (Math.abs(tensionCur - next) < 0.001) {
+      tensionCur = next;
+      tensionAnim = null;
+      applyTensionOverlay();
+      applyFov();
+      return;
+    }
+    tensionAnim = {
+      startVal: tensionCur,
+      endVal: next,
+      startTime: activeNowMs(),
+      duration: dur
+    };
+  }
+
+  function setRoomBackLightScale(scale, sec) {
+    var target = clamp(Number(scale), 0, 1);
+    if (!isFinite(target)) {
+      target = 1;
+    }
+    if (!roomBackLight) {
+      roomBackLightScale = target;
+      return;
+    }
+    var dur = Number(sec) || 0;
+    if (reducedMotion || dur <= 0 || !running) {
+      roomBackLightScale = target;
+      roomBackLightAnim = null;
+      roomBackLight.intensity = ROOM_BACK_LIGHT_BASE * roomBackLightScale;
+      renderOnce();
+      return;
+    }
+    roomBackLightAnim = {
+      startVal: roomBackLightScale,
+      endVal: target,
+      elapsed: 0,
+      duration: dur
+    };
+  }
+
+  function setManCreep(ratio) {
+    if (!manGroup || !manDoorPivot) {
+      return;
+    }
+    var r = clamp(Number(ratio) || 0, 0, 1);
+    doorAngleCur = DOOR_OPEN_BASE + (DOOR_OPEN_WIDE - DOOR_OPEN_BASE) * r;
+    doorAngleStart = doorAngleCur;
+    doorAngleTarget = doorAngleCur;
+    manDoorPivot.rotation.y = doorAngleCur;
+    manGroup.position.set(
+      MAN_POS_ROOM.x + (MAN_POS_DOOR.x - MAN_POS_ROOM.x) * r,
+      0,
+      MAN_POS_ROOM.z + (MAN_POS_DOOR.z - MAN_POS_ROOM.z) * r
+    );
+    manAnim = null;
+    updateManBillboard(0);
+    renderOnce();
+  }
+
+  function isPointInView(x, y, z, margin) {
+    if (!camera || !tmpViewVec || !tmpProjVec) {
+      return false;
+    }
+    camera.updateMatrixWorld();
+    tmpViewVec.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+    if (tmpViewVec.z >= -0.05) {
+      return false;
+    }
+    tmpProjVec.set(x, y, z).project(camera);
+    return (
+      tmpProjVec.z > -1 && tmpProjVec.z < 1 &&
+      Math.abs(tmpProjVec.x) <= margin &&
+      Math.abs(tmpProjVec.y) <= margin
+    );
+  }
+
+  function isManVisible() {
+    if (!manGroup || !manGroup.visible || !manBill || !manBill.visible || !camera) {
+      return false;
+    }
+    var mx = manGroup.position.x;
+    var my = manGroup.position.y;
+    var mz = manGroup.position.z;
+    return (
+      isPointInView(mx, my + 1.55, mz, 0.96) ||
+      isPointInView(mx, my + 1.15, mz, 0.96) ||
+      isPointInView(mx, my + 0.75, mz, 0.96)
+    );
+  }
+
+  function isDoorAndManOffscreen() {
+    if (!camera || !manGroup) {
+      return false;
+    }
+    var margin = 1.15;
+    var pts = [
+      [0.35, 0.2, -2.6],
+      [1.20, 0.2, -2.6],
+      [0.35, 1.95, -2.6],
+      [1.20, 1.95, -2.6],
+      [0.38 + 0.79 * Math.cos(doorAngleCur), 1.0, -2.62 - 0.79 * Math.sin(doorAngleCur)],
+      [manGroup.position.x - 0.34, 0.1, manGroup.position.z],
+      [manGroup.position.x + 0.34, 0.1, manGroup.position.z],
+      [manGroup.position.x - 0.34, 1.76, manGroup.position.z],
+      [manGroup.position.x + 0.34, 1.76, manGroup.position.z],
+      [MAN_POS_DOOR.x - 0.34, 0.9, MAN_POS_DOOR.z],
+      [MAN_POS_DOOR.x + 0.34, 0.9, MAN_POS_DOOR.z]
+    ];
+    for (var i = 0; i < pts.length; i++) {
+      if (isPointInView(pts[i][0], pts[i][1], pts[i][2], margin)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function getDoorPan() {
+    if (!camera || !tmpViewVec) {
+      return 0;
+    }
+    camera.updateMatrixWorld();
+    tmpViewVec.set(0.85, 1.25, -2.60).applyMatrix4(camera.matrixWorldInverse);
+    var dist = Math.max(0.001, Math.hypot(tmpViewVec.x, tmpViewVec.z));
+    return clamp(tmpViewVec.x / dist, -0.9, 0.9);
   }
 
   function setIdleSway(active) {
@@ -2361,6 +2645,36 @@ var Room = (function () {
     var dt = Math.min(realDt, 0.05);
     lastTime = now;
     elapsed += dt;
+
+    var tensionChanged = false;
+    if (tensionAnim) {
+      var tensionElapsed = Math.max(0, (activeNowMs(now) - tensionAnim.startTime) / 1000);
+      var tt = tensionAnim.duration > 0 ? clamp(tensionElapsed / tensionAnim.duration, 0, 1) : 1;
+      var tk = easeInOutCubic(tt);
+      tensionCur = tensionAnim.startVal + (tensionAnim.endVal - tensionAnim.startVal) * tk;
+      if (tt >= 1) {
+        tensionCur = tensionAnim.endVal;
+        tensionAnim = null;
+      }
+      applyTensionOverlay();
+      if (isFocused && focusedId === 'call' && !reducedMotion) {
+        applyFov();
+      }
+      tensionChanged = true;
+    }
+
+    if (roomBackLightAnim && roomBackLight) {
+      roomBackLightAnim.elapsed += dt;
+      var rt = roomBackLightAnim.duration > 0 ? clamp(roomBackLightAnim.elapsed / roomBackLightAnim.duration, 0, 1) : 1;
+      var rk = easeInOutCubic(rt);
+      roomBackLightScale = roomBackLightAnim.startVal + (roomBackLightAnim.endVal - roomBackLightAnim.startVal) * rk;
+      roomBackLight.intensity = ROOM_BACK_LIGHT_BASE * roomBackLightScale;
+      if (rt >= 1) {
+        roomBackLightScale = roomBackLightAnim.endVal;
+        roomBackLightAnim = null;
+        roomBackLight.intensity = ROOM_BACK_LIGHT_BASE * roomBackLightScale;
+      }
+    }
 
     var manMoved = false;
     if (manAnim && manGroup) {
@@ -2431,7 +2745,7 @@ var Room = (function () {
           if (Math.abs(targetPitch - curPitch) < 0.0005) {
             curPitch = targetPitch;
           }
-          if (manMoved) {
+          if (manMoved || tensionChanged) {
             curPitch = computeCallPitch(curPitch, callAnglesTick.yaw);
           }
         } else {
@@ -2511,15 +2825,46 @@ var Room = (function () {
     }
   }
 
-  function setManCut(cut) {
-    if (!manMotion) {
+  function playMan(motionName) {
+    if (!manAct || manSwap || !manGroup || !manGroup.visible) {
+      return false;
+    }
+    var ok = manAct.play(motionName);
+    if (ok) {
+      updateManBillboard(0);
+      renderOnce();
+    }
+    return ok;
+  }
+
+  function setManLoop(loopName) {
+    if (!manAct) {
       return;
     }
-    manMotion.setCut(cut);
-    if (reducedMotion || !manGroup || !manGroup.visible || !manBill || !manBill.visible || manSwap) {
-      manMotion.update(0, false);
+    var loops = (typeof STORY !== 'undefined' && STORY && STORY.manAct && STORY.manAct.loops) || {};
+    if (!Object.prototype.hasOwnProperty.call(loops, loopName)) {
+      return;
     }
+    manLoopCur = loopName;
+    manLoopTarget = loopName;
+    manSwap = null;
+    if (manMat) {
+      manMat.color.setScalar(1);
+    }
+    manAct.setLoop(loopName);
+    updateManBillboard(0);
     renderOnce();
+  }
+
+  function manAction() {
+    if (!manAct || !manGroup || !manGroup.visible || !manBill || !manBill.visible || manSwap) {
+      return null;
+    }
+    return manAct.currentAction();
+  }
+
+  function getManState() {
+    return manState;
   }
 
   return {
@@ -2533,9 +2878,20 @@ var Room = (function () {
     unfocus: unfocus,
     isUnfocusing: isUnfocusing,
     pick: pick,
+    pickMan: pickMan,
     screenPosition: screenPosition,
     setMan: setMan,
-    setManCut: setManCut,
+    resetManAct: resetManAct,
+    playMan: playMan,
+    setManLoop: setManLoop,
+    manAction: manAction,
+    setManCreep: setManCreep,
+    isManVisible: isManVisible,
+    isDoorAndManOffscreen: isDoorAndManOffscreen,
+    getDoorPan: getDoorPan,
+    getManState: getManState,
+    setTension: setTension,
+    setRoomBackLightScale: setRoomBackLightScale,
     setPolice: setPolice,
     setBlackout: setBlackout,
     setIdleSway: setIdleSway,

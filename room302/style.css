@@ -153,6 +153,19 @@ button:focus-visible,
   );
 }
 
+.tension-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(0, 0, 0, 0) 36%,
+    rgba(0, 0, 0, 0.38) 72%,
+    rgba(0, 0, 0, 0.78) 100%
+  );
+}
+
 .scene-flash {
   position: absolute;
   inset: 0;
@@ -371,6 +384,25 @@ button:focus-visible,
   font-size: var(--fs-small);
   font-weight: 700;
   line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+
+.action-caption {
+  position: absolute;
+  top: calc(68px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: calc(100% - 32px);
+  max-width: 440px;
+  padding: 10px 16px;
+  background-color: rgba(0, 0, 0, 0.88);
+  border: 2px solid var(--white);
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.42;
   text-align: center;
   pointer-events: none;
 }
@@ -1551,6 +1583,9 @@ button:focus-visible,
     padding: 10px 16px;
   }
   .toast {
+    top: calc(58px + var(--safe-top));
+  }
+  .action-caption {
     top: calc(58px + var(--safe-top));
   }
 

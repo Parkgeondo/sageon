@@ -20,7 +20,7 @@ var STORY = {
     hintSearch: '신고할 말을 찾아보세요.',
     hintPhoneReady: '휴대폰으로 신고할 수 있어요.',
     hintWaitWindow: '경찰이 오고 있어요. 창밖을 살펴보세요.',
-    hintWaitDoor: '초인종이 울렸습니다. 현관문을 살펴보세요.',
+    hintWaitDoor: '문을 두드리는 소리가 났습니다. 현관문을 살펴보세요.',
     waitOtherItem: '지금은 기다려요. 경찰이 오고 있습니다.',
     continueButton: '계속하기',
     openDoorButton: '문 열기',
@@ -301,6 +301,24 @@ var STORY = {
     ],
     learnedNote: '내가 할 수 있는 것에 적었어요.',
     restartButton: '처음부터 다시 하기'
+  },
+  manAct: {
+    hint: '그 사람의 행동을 지켜보세요. 이상한 순간에 눌러요.',
+    idleLine: '지금은 가만히 서 있어요.',
+    closerLine: '방문이 아까보다 더 열려 있습니다.',
+    motions: {
+      stand: { sheet: 'manListen', still: 0, frames: [[0, 1400], [9, 420], [0, 900]] },
+      listen: { sheet: 'manListen', still: 5, action: 'listen', frames: [[0, 200], [1, 130], [2, 130], [3, 130], [4, 170], [5, 900], [6, 500], [7, 1000], [8, 160], [9, 280]] },
+      rub: { sheet: 'manRub', still: 8, action: 'rub', frames: [[0, 200], [1, 140], [2, 150], [3, 170], [4, 160], [5, 160], [4, 160], [6, 180], [7, 260], [8, 1100], [9, 260], [2, 150], [1, 180]] },
+      reach: { sheet: 'manBeckon', still: 3, frames: [[0, 900], [1, 180], [0, 700]] },
+      beckon: { sheet: 'manBeckon', still: 6, action: 'beckon', frames: [[0, 200], [1, 140], [2, 160], [3, 420], [4, 160], [5, 130], [6, 170], [7, 150], [5, 130], [6, 170], [7, 160], [8, 700], [9, 1200], [1, 180]] }
+    },
+    loops: { room: ['stand', 'listen', 'stand', 'rub'], door: ['stand', 'rub', 'stand', 'listen'], near: ['reach', 'beckon', 'reach'] },
+    actions: {
+      listen: { title: '귀를 기울여요', text: '고개를 돌리고 멈춰 있습니다. 내가 무슨 말을 하는지 들으려는 것 같아요.' },
+      rub: { title: '손을 꽉 쥐어요', text: '한 손을 쥐고 다른 손으로 감쌉니다. 화를 참고 있는 것 같아요.' },
+      beckon: { title: '손을 내밀어요', text: '손가락을 까딱입니다. 휴대폰을 달라는 뜻 같아요.' }
+    }
   }
 };
 

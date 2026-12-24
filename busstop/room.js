@@ -14,10 +14,25 @@ var Room = (function () {
     near: { x: 0.24, y: 0, z: -0.46, rotY: -0.43 }
   };
 
-  var MAN_ART_KEYS = { room: 'side', door: 'turn', near: 'front' };
   var MAN_COLOR_BASE = 0.95;
   var MAN_DARKEN_DUR = 0.22;
   var MAN_BRIGHTEN_DUR = 0.35;
+  var MAN_PLANE_W = 0.6834;
+  var MAN_PLANE_H = 1.879;
+  var MAN_PLANE_Y = 0.8915;
+  var MAN_PLANE_SAMPLES = [
+    [-0.5, -0.5], [0, -0.5], [0.5, -0.5],
+    [-0.5, 0], [0.5, 0],
+    [-0.5, 0.5], [0, 0.5], [0.5, 0.5]
+  ];
+  var SHEET_COLS = 5;
+  var SHEET_ROWS = 2;
+  var SHELTER_SPOT_BASE = 7.2;
+  var CEILING_FILL_BASE = 2.4;
+  var CEILING_LAMP_HEX = 0xe6effc;
+  var TENSION_MAX_FOV_DROP = 5;
+  var TENSION_FOV_DUR = 1.2;
+  var FLICKER_DUR = 1.8;
 
   var POLICE_START_X = -16.0;
   var POLICE_STOP_X = -2.65;
@@ -65,18 +80,32 @@ var Room = (function () {
   var manBillboard = null;
   var manPlane = null;
   var manPlaneMat = null;
-  var manArtEntries = null;
-  var manArtKey = 'side';
+  var manHitMesh = null;
+  var manSheetEntries = null;
+  var manSheetKey = null;
+  var manCutIndex = 0;
+  var manLoopKey = 'room';
   var manColorLevel = MAN_COLOR_BASE;
   var manSwap = null;
   var manAnim = null;
-  var manMotion = null;
+  var manAct = null;
   var manState = 'room';
+  var tensionOverlayEl = null;
+  var flickerOverlayEl = null;
+  var baseFov = 58;
+  var tensionValue = 0;
+  var tensionFovOffset = 0;
+  var tensionAnim = null;
+  var shelterSpotLight = null;
+  var ceilingFillLight = null;
+  var ceilingLampMat = null;
+  var shelterFlicker = null;
   var callSafeArea = null;
   var callEvalCam = null;
   var callEvalPts = null;
   var callCamSpaceVec = null;
   var callProjVec = null;
+  var manScreenPt = null;
 
   var snowPoints = null;
   var snowSpeeds = null;
@@ -234,6 +263,12 @@ var Room = (function () {
     return tex;
   }
 
+  function renderOnce() {
+    if (renderer && scene && camera && !running) {
+      renderer.render(scene, camera);
+    }
+  }
+
   function loadArtTexture(key, onReady) {
     var tex = new THREE.Texture();
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -255,11 +290,10 @@ var Room = (function () {
       if (typeof onReady === 'function') {
         onReady(entry);
       }
-      if (renderer && scene && camera && !running) {
-        renderer.render(scene, camera);
-      }
+      renderOnce();
     };
     img.onload = markReady;
+    img.onerror = function () {};
     img.src = src;
     if (img.complete && img.naturalWidth > 0) {
       markReady();
@@ -294,7 +328,7 @@ var Room = (function () {
     return entry;
   }
 
-  function makeFloorMaterial(key, repeatX, repeatY, fallbackColor, roughness, metalness) {
+  function makeFloorMaterial(key, repeatX, repeatY, fallbackColor, roughness, metalness, reliefOpts) {
     var mat = trackMat(new THREE.MeshStandardMaterial({
       color: fallbackColor,
       roughness: roughness,
@@ -310,6 +344,9 @@ var Room = (function () {
       loaded.tex.needsUpdate = true;
       mat.map = loaded.tex;
       mat.color.setHex(0xffffff);
+      if (reliefOpts && typeof Surface !== 'undefined' && Surface && typeof Surface.relief === 'function') {
+        Surface.relief(mat, loaded.tex, reliefOpts);
+      }
       mat.needsUpdate = true;
     };
     var entry = getSharedArtTexture(key, applyLoaded);
@@ -637,6 +674,7 @@ var Room = (function () {
     scene.add(hitMesh);
     pickables.push(hitMesh);
     anchors[id] = new THREE.Vector3(anchorPos.x, anchorPos.y, anchorPos.z);
+    return hitMesh;
   }
 
   function addBackdrop(key, x, w, h, z, level, flip) {
@@ -938,18 +976,52 @@ var Room = (function () {
     addPickable('phone', 0.44, 0.30, 0.36, -0.18, 1.08, 1.27, { x: -0.18, y: 1.08, z: 1.27 });
   }
 
-  function applyManArt(key) {
-    manArtKey = key;
-    var entry = manArtEntries && manArtEntries[key];
-    if (manPlaneMat && entry) {
+  function setSheetOffset(tex, cut) {
+    tex.offset.set((cut % SHEET_COLS) / SHEET_COLS, 1 - (Math.floor(cut / SHEET_COLS) + 1) / SHEET_ROWS);
+  }
+
+  function applyManCut(sheet, cut) {
+    manSheetKey = sheet;
+    manCutIndex = cut;
+    var entry = manSheetEntries && manSheetEntries[sheet];
+    if (!entry) {
+      if (manPlane) {
+        manPlane.visible = false;
+      }
+      return;
+    }
+    setSheetOffset(entry.tex, cut);
+    if (manPlaneMat && manPlaneMat.map !== entry.tex) {
       manPlaneMat.map = entry.tex;
       manPlaneMat.needsUpdate = true;
     }
     if (manPlane) {
-      manPlane.visible = !!(entry && entry.ready);
+      manPlane.visible = !!entry.ready;
     }
-    if (manMotion) {
-      manMotion.setPose(key);
+  }
+
+  function applyManLoop(loopName) {
+    manLoopKey = loopName;
+    if (manAct) {
+      manAct.setLoop(loopName);
+    }
+  }
+
+  function syncManAnchors() {
+    if (!manGroup) {
+      return;
+    }
+    var mx = manGroup.position.x;
+    var my = manGroup.position.y;
+    var mz = manGroup.position.z;
+    if (manBillboard) {
+      manBillboard.position.copy(manGroup.position);
+    }
+    if (manHitMesh) {
+      manHitMesh.position.set(mx, my + 0.96, mz);
+    }
+    if (anchors.man) {
+      anchors.man.set(mx, my + 1.38, mz);
     }
   }
 
@@ -980,39 +1052,61 @@ var Room = (function () {
     manBillboard.position.copy(manGroup.position);
     scene.add(manBillboard);
 
-    manArtEntries = {
-      side: loadArtTexture('side', function () {
-        if (manPlane && manArtKey === 'side') {
-          manPlane.visible = true;
+    var actData = (typeof STORY !== 'undefined' && STORY && STORY.manAct) ? STORY.manAct : null;
+    var sheetKeys = [];
+    if (actData && actData.motions) {
+      var motionKeys = Object.keys(actData.motions);
+      for (var mk = 0; mk < motionKeys.length; mk++) {
+        var sk = actData.motions[motionKeys[mk]].sheet;
+        if (sk && sheetKeys.indexOf(sk) === -1) {
+          sheetKeys.push(sk);
         }
-      }),
-      turn: loadArtTexture('turn', function () {
-        if (manPlane && manArtKey === 'turn') {
-          manPlane.visible = true;
-        }
-      }),
-      front: loadArtTexture('front', function () {
-        if (manPlane && manArtKey === 'front') {
-          manPlane.visible = true;
-        }
-      })
-    };
+      }
+    }
 
-    manArtKey = 'side';
+    manSheetEntries = {};
+    for (var si = 0; si < sheetKeys.length; si++) {
+      (function (key) {
+        var entry = loadArtTexture(key, function (loaded) {
+          loaded.tex.wrapS = THREE.ClampToEdgeWrapping;
+          loaded.tex.wrapT = THREE.ClampToEdgeWrapping;
+          loaded.tex.repeat.set(1 / SHEET_COLS, 1 / SHEET_ROWS);
+          if (renderer && typeof renderer.initTexture === 'function') {
+            renderer.initTexture(loaded.tex);
+          }
+          if (manSheetKey === key) {
+            setSheetOffset(loaded.tex, manCutIndex);
+            if (manPlaneMat && manPlaneMat.map !== loaded.tex) {
+              manPlaneMat.map = loaded.tex;
+              manPlaneMat.needsUpdate = true;
+            }
+            if (manPlane) {
+              manPlane.visible = true;
+            }
+          }
+        });
+        entry.tex.wrapS = THREE.ClampToEdgeWrapping;
+        entry.tex.wrapT = THREE.ClampToEdgeWrapping;
+        entry.tex.repeat.set(1 / SHEET_COLS, 1 / SHEET_ROWS);
+        manSheetEntries[key] = entry;
+      })(sheetKeys[si]);
+    }
+
+    var firstSheet = sheetKeys[0] || null;
+    var firstEntry = firstSheet ? manSheetEntries[firstSheet] : null;
+    manSheetKey = null;
+    manCutIndex = 0;
+    manLoopKey = 'room';
     manColorLevel = MAN_COLOR_BASE;
     manSwap = null;
-    manPlaneMat = makeArtMaterial(manArtEntries.side.tex, { color: MAN_COLOR_BASE });
-    var manGeo = trackGeo(new THREE.PlaneGeometry(0.899, 1.872, 24, 48));
-    manMotion = (typeof ManMotion !== 'undefined' && ManMotion && typeof ManMotion.create === 'function')
-      ? ManMotion.create(manGeo)
-      : null;
-    if (manMotion) {
-      manMotion.setPose(manArtKey);
-    }
+    manPlaneMat = makeArtMaterial(firstEntry ? firstEntry.tex : null, { color: MAN_COLOR_BASE });
+    var manGeo = trackGeo(new THREE.PlaneGeometry(MAN_PLANE_W, MAN_PLANE_H));
     manPlane = new THREE.Mesh(manGeo, manPlaneMat);
-    manPlane.position.set(0, 0.90, 0);
-    manPlane.visible = !!manArtEntries.side.ready;
+    manPlane.position.set(0, MAN_PLANE_Y, 0);
+    manPlane.visible = false;
     manBillboard.add(manPlane);
+
+    manAct = createManAct();
 
     var manShadow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.95, 0.5)), mats.softShadow);
     manShadow.rotation.x = -Math.PI / 2;
@@ -1024,7 +1118,7 @@ var Room = (function () {
     haze.position.set(2.0, 1.55, -3.6);
     scene.add(haze);
 
-    addPickable('man', 0.68, 1.82, 0.56, MAN_POSES.room.x, MAN_POSES.room.y + 0.96, MAN_POSES.room.z, {
+    manHitMesh = addPickable('man', 0.68, 1.82, 0.56, MAN_POSES.room.x, MAN_POSES.room.y + 0.96, MAN_POSES.room.z, {
       x: MAN_POSES.room.x,
       y: MAN_POSES.room.y + 1.38,
       z: MAN_POSES.room.z
@@ -1273,7 +1367,7 @@ var Room = (function () {
     scene.add(streetSpot.target);
 
     // 그림자 등 #2: 정류장 천장 형광등 보조등
-    var shelterSpot = new THREE.SpotLight(0xd8e8ff, 7.2, 10.0, Math.PI / 2.2, 0.75, 1.2);
+    var shelterSpot = new THREE.SpotLight(0xd8e8ff, SHELTER_SPOT_BASE, 10.0, Math.PI / 2.2, 0.75, 1.2);
     shelterSpot.position.set(-0.2, 2.38, 0.35);
     shelterSpot.target.position.set(-0.1, 0.45, 0.95);
     shelterSpot.castShadow = true;
@@ -1282,11 +1376,13 @@ var Room = (function () {
     shelterSpot.shadow.radius = 2.4;
     scene.add(shelterSpot);
     scene.add(shelterSpot.target);
+    shelterSpotLight = shelterSpot;
 
     // 비그림자: 정류장 지붕 아래 약한 형광등 확산
-    var ceilingFill = new THREE.PointLight(0xd8e8ff, 2.4, 6.2, 1.6);
+    var ceilingFill = new THREE.PointLight(0xd8e8ff, CEILING_FILL_BASE, 6.2, 1.6);
     ceilingFill.position.set(0.0, 2.30, 0.32);
     scene.add(ceilingFill);
+    ceilingFillLight = ceilingFill;
 
     // 비그림자: 도서관 간판 및 출입구 약한 실내등
     var signLight = new THREE.PointLight(0xeef4ff, 3.6, 13.0, 1.5);
@@ -1316,6 +1412,55 @@ var Room = (function () {
     scene.add(phoneLight);
   }
 
+  function createManAct() {
+    var actData = (typeof STORY !== 'undefined' && STORY && STORY.manAct) ? STORY.manAct : null;
+    var inst = (typeof ManAct !== 'undefined' && ManAct && typeof ManAct.create === 'function' && actData)
+      ? ManAct.create({
+        data: actData,
+        onCut: applyManCut,
+        onAction: function () {}
+      })
+      : null;
+    if (inst) {
+      inst.setStill(reducedMotion);
+      inst.setLoop('room');
+    }
+    return inst;
+  }
+
+  function resetMan() {
+    manState = 'room';
+    manLoopKey = 'room';
+    manSheetKey = null;
+    manCutIndex = 0;
+    manSwap = null;
+    manAnim = null;
+    manColorLevel = MAN_COLOR_BASE;
+    if (manPlaneMat) {
+      manPlaneMat.color.setScalar(MAN_COLOR_BASE);
+    }
+    if (manGroup) {
+      manGroup.visible = true;
+      manGroup.position.set(MAN_POSES.room.x, MAN_POSES.room.y, MAN_POSES.room.z);
+      manGroup.rotation.y = MAN_POSES.room.rotY;
+    }
+    if (manBillboard) {
+      manBillboard.visible = true;
+    }
+    syncManAnchors();
+    updateBillboards();
+    manAct = createManAct();
+    updateCallCameraPitch(false);
+  }
+
+  function canUseTensionFov() {
+    if (reducedMotion) {
+      return false;
+    }
+    var h = (canvas && canvas.clientHeight) || window.innerHeight || 0;
+    return h >= 560;
+  }
+
   function applyFov() {
     if (!camera || !canvas) {
       return;
@@ -1327,11 +1472,78 @@ var Room = (function () {
     if (aspect < 1) {
       var hfovRad = (58 * Math.PI) / 180;
       var vfovDeg = (2 * Math.atan(Math.tan(hfovRad / 2) / aspect) * 180) / Math.PI;
-      camera.fov = clamp(vfovDeg, 58, 102);
+      baseFov = clamp(vfovDeg, 58, 102);
     } else {
-      camera.fov = 58;
+      baseFov = 58;
     }
+    if (!canUseTensionFov()) {
+      tensionAnim = null;
+      tensionFovOffset = 0;
+    }
+    camera.fov = baseFov - (canUseTensionFov() ? tensionFovOffset : 0);
     camera.updateProjectionMatrix();
+  }
+
+  function startTensionFovTransition(immediate) {
+    if (!camera) {
+      return;
+    }
+    var allowFov = canUseTensionFov();
+    var targetOffset = (allowFov && isFocused && focusedId === 'call')
+      ? tensionValue * TENSION_MAX_FOV_DROP
+      : 0;
+    if (immediate || !allowFov) {
+      tensionAnim = null;
+      tensionFovOffset = targetOffset;
+      camera.fov = baseFov - tensionFovOffset;
+      camera.updateProjectionMatrix();
+      updateCallCameraPitch(false);
+      return;
+    }
+    if (Math.abs(targetOffset - tensionFovOffset) > 0.001) {
+      tensionAnim = {
+        startTime: performance.now(),
+        duration: TENSION_FOV_DUR,
+        startVal: tensionFovOffset,
+        endVal: targetOffset
+      };
+    } else {
+      tensionAnim = null;
+    }
+  }
+
+  function setTension(v) {
+    tensionValue = clamp(Number(v) || 0, 0, 1);
+    if (tensionOverlayEl) {
+      tensionOverlayEl.style.opacity = String(tensionValue);
+    }
+    startTensionFovTransition(reducedMotion || !(isFocused && focusedId === 'call'));
+    if (!running && renderer && scene && camera) {
+      renderer.render(scene, camera);
+    }
+  }
+
+  function resetShelterLight() {
+    shelterFlicker = null;
+    if (shelterSpotLight) {
+      shelterSpotLight.intensity = SHELTER_SPOT_BASE;
+    }
+    if (ceilingFillLight) {
+      ceilingFillLight.intensity = CEILING_FILL_BASE;
+    }
+    if (ceilingLampMat) {
+      ceilingLampMat.color.setHex(CEILING_LAMP_HEX);
+    }
+    if (flickerOverlayEl) {
+      flickerOverlayEl.style.opacity = '0';
+    }
+  }
+
+  function flickerShelterLight() {
+    shelterFlicker = {
+      startTime: performance.now(),
+      duration: FLICKER_DUR
+    };
   }
 
   function readReducedMotion() {
@@ -1340,11 +1552,12 @@ var Room = (function () {
       reducedMotion = !!motionQuery.matches;
       var handler = function (e) {
         reducedMotion = !!e.matches;
-        if (reducedMotion && manMotion) {
-          manMotion.update(0, false);
-          if (!running && renderer && scene && camera) {
-            renderer.render(scene, camera);
-          }
+        if (manAct) {
+          manAct.setStill(reducedMotion);
+        }
+        startTensionFovTransition(true);
+        if (!running && renderer && scene && camera) {
+          renderer.render(scene, camera);
         }
       };
       if (motionQuery.addEventListener) {
@@ -1381,6 +1594,12 @@ var Room = (function () {
         if (camAnim) {
           camAnim.startTime += Math.max(0, nowMs - Math.max(hiddenAt, camAnim.startTime));
         }
+        if (tensionAnim) {
+          tensionAnim.startTime += Math.max(0, nowMs - Math.max(hiddenAt, tensionAnim.startTime));
+        }
+        if (shelterFlicker) {
+          shelterFlicker.startTime += Math.max(0, nowMs - Math.max(hiddenAt, shelterFlicker.startTime));
+        }
       }
       hiddenAt = 0;
       lastTime = nowMs;
@@ -1399,6 +1618,8 @@ var Room = (function () {
       return false;
     }
     readReducedMotion();
+    tensionOverlayEl = document.getElementById('tension-vignette');
+    flickerOverlayEl = document.getElementById('flicker-overlay');
     hiddenPaused = !!document.hidden;
     hiddenAt = hiddenPaused ? performance.now() : 0;
 
@@ -1445,6 +1666,7 @@ var Room = (function () {
     callEvalPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     callCamSpaceVec = new THREE.Vector3();
     callProjVec = new THREE.Vector3();
+    manScreenPt = new THREE.Vector3();
     lookTargetVec = new THREE.Vector3();
     lookMatrix = new THREE.Matrix4();
     lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -1453,6 +1675,18 @@ var Room = (function () {
     policeBlueColor = new THREE.Color(0x2970eb);
     policeRedColor = new THREE.Color(0xd9383a);
 
+    var surf = (typeof Surface !== 'undefined' && Surface && typeof Surface.create === 'function')
+      ? Surface.create({
+        THREE: THREE,
+        art: (typeof SURFACE_ART !== 'undefined' && SURFACE_ART) ? SURFACE_ART : {},
+        anisotropy: renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4,
+        onTexture: function (tex) {
+          sharedTex.push(tex);
+        },
+        onReady: renderOnce
+      })
+      : null;
+
     var mats = {
       sky: trackMat(new THREE.MeshBasicMaterial({
         map: makeSkyTexture(),
@@ -1460,9 +1694,9 @@ var Room = (function () {
         fog: false,
         depthWrite: false
       })),
-      sidewalk: makeFloorMaterial('paving', 22, 3.6, 0x2b303a, 0.62, 0.05),
+      sidewalk: makeFloorMaterial('paving', 22, 3.6, 0x2b303a, 0.62, 0.05, { bump: 3.5, rough: 1.3 }),
       curb: trackMat(new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.80, metalness: 0.06 })),
-      asphalt: makeFloorMaterial('asphalt', 10, 1.85, 0x1a1f28, 0.42, 0.12),
+      asphalt: makeFloorMaterial('asphalt', 10, 1.85, 0x1a1f28, 0.42, 0.12, { bump: 2.5, rough: 1.35 }),
       streetInfoBoard: trackMat(new THREE.MeshBasicMaterial({ map: makeStreetInfoBoardTexture(), color: 0x9aa0a8 })),
       shelterMetal: trackMat(new THREE.MeshStandardMaterial({ color: 0x333c4b, roughness: 0.50, metalness: 0.52 })),
       darkMetal: trackMat(new THREE.MeshStandardMaterial({ color: 0x222936, roughness: 0.56, metalness: 0.42 })),
@@ -1474,7 +1708,7 @@ var Room = (function () {
         metalness: 0.12,
         depthWrite: false
       })),
-      ceilingLamp: trackMat(new THREE.MeshBasicMaterial({ color: 0xe6effc })),
+      ceilingLamp: trackMat(new THREE.MeshBasicMaterial({ color: CEILING_LAMP_HEX })),
       busBoard: trackMat(new THREE.MeshStandardMaterial({
         map: makeBusBoardTexture(),
         emissive: 0xc5d8ee,
@@ -1532,6 +1766,13 @@ var Room = (function () {
     };
     mats.busBoard.emissiveMap = mats.busBoard.map;
     mats.phoneScreen.emissiveMap = mats.phoneScreen.map;
+    ceilingLampMat = mats.ceilingLamp;
+    if (surf && typeof surf.cover === 'function') {
+      surf.cover(mats.curb, { key: 'curb', repeat: 1.1, bump: 3, color: 0xb4aea6 });
+      surf.cover(mats.benchWood, { key: 'bench', repeat: 1.0, bump: 2.6, color: 0xa8917f });
+      surf.cover(mats.shelterMetal, { key: 'steel', repeat: 1.4, bump: 0.9, rough: 1.1, color: 0x4d5a70 });
+      surf.cover(mats.darkMetal, { key: 'steel', repeat: 1.4, bump: 0.9, rough: 1.1, color: 0x333d4f });
+    }
 
     buildSky(mats);
     buildStreet(mats);
@@ -1547,6 +1788,9 @@ var Room = (function () {
     buildPolice(mats);
     buildSnow();
     buildLights();
+    if (surf && typeof surf.projectScene === 'function') {
+      surf.projectScene(scene);
+    }
 
     resize();
     updateBillboards();
@@ -1564,6 +1808,10 @@ var Room = (function () {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     applyFov();
+    startTensionFovTransition(true);
+    if (!running && scene && camera) {
+      renderer.render(scene, camera);
+    }
   }
 
   function start() {
@@ -1821,11 +2069,13 @@ var Room = (function () {
     velYaw = 0;
     velPitch = 0;
 
-    var lookTarget = {
-      x: pose.look.x,
-      y: id === 'call' ? pose.look.y : pose.look.y - 0.10,
-      z: pose.look.z
-    };
+    var lookTarget = id === 'man' && manGroup
+      ? { x: manGroup.position.x, y: manGroup.position.y + 1.38 - 0.10, z: manGroup.position.z }
+      : {
+        x: pose.look.x,
+        y: id === 'call' ? pose.look.y : pose.look.y - 0.10,
+        z: pose.look.z
+      };
     var angles = computeAngles(pose.pos, lookTarget);
     var endYaw = curYaw + shortestAngleDelta(curYaw, angles.yaw);
     var endPitch = clamp(
@@ -1845,6 +2095,7 @@ var Room = (function () {
       startPitch: curPitch,
       endPitch: endPitch
     };
+    startTensionFovTransition(id !== 'call');
   }
 
   function unfocus(keepAngles) {
@@ -1868,6 +2119,7 @@ var Room = (function () {
     preFocusState = null;
     isFocused = false;
     focusedId = null;
+    startTensionFovTransition(true);
     velYaw = 0;
     velPitch = 0;
     var endPos;
@@ -1968,6 +2220,9 @@ var Room = (function () {
       if (id === 'police' && !(policeActive && policeArrived)) {
         continue;
       }
+      if (id === 'man' && manState === 'gone') {
+        continue;
+      }
       return id;
     }
     return null;
@@ -2011,14 +2266,10 @@ var Room = (function () {
       if (manPlaneMat) {
         manPlaneMat.color.setScalar(MAN_COLOR_BASE);
       }
-      if (manMotion) {
-        manMotion.update(0, false);
-      }
       return;
     }
     var key = state === 'door' ? 'door' : (state === 'near' ? 'near' : 'room');
     var pose = MAN_POSES[key];
-    var nextArtKey = MAN_ART_KEYS[key];
     manState = key;
     manGroup.visible = true;
     if (manBillboard) {
@@ -2031,49 +2282,43 @@ var Room = (function () {
       if (manPlaneMat) {
         manPlaneMat.color.setScalar(MAN_COLOR_BASE);
       }
-      applyManArt(nextArtKey);
+      applyManLoop(key);
     } else if (manSwap && manSwap.phase === 'darken') {
-      if (nextArtKey === manArtKey) {
+      if (key === manLoopKey) {
         manSwap = {
           phase: 'brighten',
           startTime: performance.now(),
           duration: Math.max(0.01, MAN_BRIGHTEN_DUR * ((MAN_COLOR_BASE - manColorLevel) / MAN_COLOR_BASE)),
           startVal: manColorLevel,
-          targetKey: nextArtKey
+          targetLoop: key
         };
       } else {
-        manSwap.targetKey = nextArtKey;
+        manSwap.targetLoop = key;
       }
     } else if (manSwap && manSwap.phase === 'brighten') {
-      if (nextArtKey !== manArtKey) {
+      if (key !== manLoopKey) {
         manSwap = {
           phase: 'darken',
           startTime: performance.now(),
           duration: Math.max(0.01, MAN_DARKEN_DUR * (manColorLevel / MAN_COLOR_BASE)),
           startVal: manColorLevel,
-          targetKey: nextArtKey
+          targetLoop: key
         };
       }
-    } else if (nextArtKey !== manArtKey) {
+    } else if (key !== manLoopKey) {
       manSwap = {
         phase: 'darken',
         startTime: performance.now(),
         duration: MAN_DARKEN_DUR,
         startVal: manColorLevel,
-        targetKey: nextArtKey
+        targetLoop: key
       };
-    }
-
-    if (manSwap && manMotion) {
-      manMotion.update(0, false);
     }
 
     if (instant) {
       manGroup.position.set(pose.x, pose.y, pose.z);
       manGroup.rotation.y = pose.rotY;
-      if (manBillboard) {
-        manBillboard.position.copy(manGroup.position);
-      }
+      syncManAnchors();
       manAnim = null;
       updateCallCameraPitch(false);
       return;
@@ -2088,6 +2333,170 @@ var Room = (function () {
       endRotY: pose.rotY
     };
     updateCallCameraPitch(true);
+  }
+
+  function playMan(motionName) {
+    if (!manAct || !manGroup || !manGroup.visible || manSwap) {
+      return false;
+    }
+    return !!manAct.play(motionName);
+  }
+
+  function setManLoop(loopName) {
+    if (!manAct || typeof STORY === 'undefined' || !STORY || !STORY.manAct || !STORY.manAct.loops) {
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(STORY.manAct.loops, loopName)) {
+      return;
+    }
+    manSwap = null;
+    manColorLevel = MAN_COLOR_BASE;
+    if (manPlaneMat) {
+      manPlaneMat.color.setScalar(MAN_COLOR_BASE);
+    }
+    applyManLoop(loopName);
+  }
+
+  function manAction() {
+    if (!manAct || !manGroup || !manGroup.visible || manState === 'gone') {
+      return null;
+    }
+    return manAct.currentAction();
+  }
+
+  function setManApproach(frac) {
+    if (!manGroup || manState === 'gone') {
+      return;
+    }
+    var k = clamp(Number(frac) || 0, 0, 1);
+    var p0 = MAN_POSES.room;
+    var p1 = MAN_POSES.door;
+    manAnim = null;
+    manGroup.position.set(
+      p0.x + (p1.x - p0.x) * k,
+      p0.y + (p1.y - p0.y) * k,
+      p0.z + (p1.z - p0.z) * k
+    );
+    manGroup.rotation.y = p0.rotY + (p1.rotY - p0.rotY) * k;
+    syncManAnchors();
+    updateBillboards();
+  }
+
+  function isManPlaneOffScreenAt(px, py, pz, useActualPlane) {
+    if (!camera || !manScreenPt) {
+      return true;
+    }
+    var rotY = 0;
+    var cosY = 1;
+    var sinY = 0;
+    if (useActualPlane && manPlane && manBillboard && manGroup) {
+      manBillboard.position.copy(manGroup.position);
+      manBillboard.rotation.y = Math.atan2(camera.position.x - manGroup.position.x, camera.position.z - manGroup.position.z);
+      manBillboard.updateMatrixWorld(true);
+      manPlane.updateMatrixWorld(true);
+    } else {
+      rotY = Math.atan2(camera.position.x - px, camera.position.z - pz);
+      cosY = Math.cos(rotY);
+      sinY = Math.sin(rotY);
+    }
+
+    var nearZ = -(camera.near || 0.08);
+    var behindCount = 0;
+    var frontCount = 0;
+    var nearClipCount = 0;
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    var minZ = Infinity;
+
+    for (var i = 0; i < MAN_PLANE_SAMPLES.length; i++) {
+      var lx = MAN_PLANE_SAMPLES[i][0] * MAN_PLANE_W;
+      var ly = MAN_PLANE_SAMPLES[i][1] * MAN_PLANE_H;
+      if (useActualPlane && manPlane && manBillboard && manGroup) {
+        manScreenPt.set(lx, ly, 0).applyMatrix4(manPlane.matrixWorld);
+      } else {
+        manScreenPt.set(px + lx * cosY, py + MAN_PLANE_Y + ly, pz - lx * sinY);
+      }
+      callCamSpaceVec.copy(manScreenPt).applyMatrix4(camera.matrixWorldInverse);
+      if (callCamSpaceVec.z >= 0) {
+        behindCount += 1;
+      } else {
+        frontCount += 1;
+        if (callCamSpaceVec.z >= nearZ) {
+          nearClipCount += 1;
+        } else {
+          callProjVec.copy(manScreenPt).project(camera);
+          if (callProjVec.x < minX) {
+            minX = callProjVec.x;
+          }
+          if (callProjVec.x > maxX) {
+            maxX = callProjVec.x;
+          }
+          if (callProjVec.y < minY) {
+            minY = callProjVec.y;
+          }
+          if (callProjVec.y > maxY) {
+            maxY = callProjVec.y;
+          }
+          if (callProjVec.z < minZ) {
+            minZ = callProjVec.z;
+          }
+        }
+      }
+    }
+
+    if (frontCount === 0) {
+      return true;
+    }
+    if (behindCount > 0 || nearClipCount > 0) {
+      return false;
+    }
+    if (minZ > 1) {
+      return true;
+    }
+    var margin = 1.10;
+    var overlaps = maxX >= -margin && minX <= margin && maxY >= -margin && minY <= margin;
+    return !overlaps;
+  }
+
+  function getManScreenInfo(nextApproachFrac) {
+    if (!manGroup || !manGroup.visible || manState === 'gone' || !camera || !canvas) {
+      return { onScreen: false, fullyOffScreen: true, pan: 0 };
+    }
+    camera.updateMatrixWorld(true);
+    var mx = manGroup.position.x;
+    var my = manGroup.position.y;
+    var mz = manGroup.position.z;
+
+    callCamSpaceVec.set(mx, my + 0.95, mz).applyMatrix4(camera.matrixWorldInverse);
+    var pan = clamp(Math.sin(Math.atan2(callCamSpaceVec.x, -callCamSpaceVec.z)), -1, 1);
+
+    callCamSpaceVec.set(mx, my + 1.38, mz).applyMatrix4(camera.matrixWorldInverse);
+    var onScreen = false;
+    if (callCamSpaceVec.z < -0.1) {
+      callProjVec.set(mx, my + 1.38, mz).project(camera);
+      if (
+        callProjVec.z > -1 && callProjVec.z < 1 &&
+        Math.abs(callProjVec.x) <= 0.88 &&
+        callProjVec.y >= -0.75 && callProjVec.y <= 0.88
+      ) {
+        onScreen = true;
+      }
+    }
+
+    var fullyOffScreen = isManPlaneOffScreenAt(mx, my, mz, true);
+    if (fullyOffScreen && typeof nextApproachFrac === 'number' && isFinite(nextApproachFrac)) {
+      var k = clamp(nextApproachFrac, 0, 1);
+      var p0 = MAN_POSES.room;
+      var p1 = MAN_POSES.door;
+      var nx = p0.x + (p1.x - p0.x) * k;
+      var ny = p0.y + (p1.y - p0.y) * k;
+      var nz = p0.z + (p1.z - p0.z) * k;
+      fullyOffScreen = isManPlaneOffScreenAt(nx, ny, nz, false);
+    }
+
+    return { onScreen: onScreen, fullyOffScreen: fullyOffScreen, pan: pan };
   }
 
   function setPolice(active, onArrive) {
@@ -2162,10 +2571,17 @@ var Room = (function () {
     }
   }
 
-  function setBlackout(val) {
+  function setBlackout(val, instant) {
     blackoutValue = clamp(Number(val) || 0, 0, 1);
     if (canvas) {
-      canvas.style.opacity = String(1 - blackoutValue);
+      if (instant) {
+        canvas.style.transition = 'none';
+        canvas.style.opacity = String(1 - blackoutValue);
+        void canvas.offsetWidth;
+        canvas.style.transition = '';
+      } else {
+        canvas.style.opacity = String(1 - blackoutValue);
+      }
     }
     if (renderer) {
       renderer.toneMappingExposure = BASE_EXPOSURE * (1 - blackoutValue * 0.85);
@@ -2214,6 +2630,7 @@ var Room = (function () {
       var mk = easeInOutCubic(mt);
       manGroup.position.lerpVectors(manAnim.startPos, manAnim.endPos, mk);
       manGroup.rotation.y = manAnim.startRotY + (manAnim.endRotY - manAnim.startRotY) * mk;
+      syncManAnchors();
       manMoved = true;
       if (mt >= 1) {
         manAnim = null;
@@ -2222,7 +2639,7 @@ var Room = (function () {
 
     if (manSwap && manPlaneMat) {
       if (reducedMotion) {
-        applyManArt(manSwap.targetKey);
+        applyManLoop(manSwap.targetLoop);
         manColorLevel = MAN_COLOR_BASE;
         manPlaneMat.color.setScalar(MAN_COLOR_BASE);
         manSwap = null;
@@ -2233,7 +2650,7 @@ var Room = (function () {
           manColorLevel = manSwap.startVal * (1 - st);
           manPlaneMat.color.setScalar(manColorLevel);
           if (swapElapsed >= manSwap.duration) {
-            applyManArt(manSwap.targetKey);
+            applyManLoop(manSwap.targetLoop);
             var brightenStart = manSwap.startTime + manSwap.duration * 1000;
             var brightenElapsed = Math.max(0, (nowMs - brightenStart) / 1000);
             var bt = MAN_BRIGHTEN_DUR > 0 ? clamp(brightenElapsed / MAN_BRIGHTEN_DUR, 0, 1) : 1;
@@ -2249,7 +2666,7 @@ var Room = (function () {
                 startTime: brightenStart,
                 duration: MAN_BRIGHTEN_DUR,
                 startVal: 0,
-                targetKey: manSwap.targetKey
+                targetLoop: manSwap.targetLoop
               };
             }
           }
@@ -2263,6 +2680,65 @@ var Room = (function () {
             manSwap = null;
           }
         }
+      }
+    }
+
+    var fovChanged = false;
+    if (tensionAnim && camera) {
+      if (!canUseTensionFov()) {
+        tensionAnim = null;
+        tensionFovOffset = 0;
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        fovChanged = true;
+      } else {
+        var fovElapsed = Math.max(0, (nowMs - tensionAnim.startTime) / 1000);
+        var ft = tensionAnim.duration > 0 ? clamp(fovElapsed / tensionAnim.duration, 0, 1) : 1;
+        var fk = easeInOutCubic(ft);
+        var nextOffset = tensionAnim.startVal + (tensionAnim.endVal - tensionAnim.startVal) * fk;
+        if (Math.abs(nextOffset - tensionFovOffset) > 0.0001) {
+          tensionFovOffset = nextOffset;
+          camera.fov = baseFov - tensionFovOffset;
+          camera.updateProjectionMatrix();
+          fovChanged = true;
+        }
+        if (ft >= 1) {
+          tensionFovOffset = tensionAnim.endVal;
+          camera.fov = baseFov - tensionFovOffset;
+          camera.updateProjectionMatrix();
+          tensionAnim = null;
+          fovChanged = true;
+        }
+      }
+    }
+
+    if (shelterFlicker) {
+      var flElapsed = Math.max(0, (nowMs - shelterFlicker.startTime) / 1000);
+      var flT = clamp(flElapsed / shelterFlicker.duration, 0, 1);
+      var flDim = 0;
+      if (reducedMotion) {
+        flDim = Math.sin(flT * Math.PI);
+      } else if (flT < 0.45) {
+        flDim = Math.sin((flT / 0.45) * Math.PI);
+      } else {
+        flDim = Math.sin(((flT - 0.45) / 0.55) * Math.PI);
+      }
+      var flFactor = 1 - 0.65 * flDim;
+      if (shelterSpotLight) {
+        shelterSpotLight.intensity = SHELTER_SPOT_BASE * flFactor;
+      }
+      if (ceilingFillLight) {
+        ceilingFillLight.intensity = CEILING_FILL_BASE * flFactor;
+      }
+      if (ceilingLampMat) {
+        ceilingLampMat.color.setHex(CEILING_LAMP_HEX).multiplyScalar(0.45 + 0.55 * flFactor);
+      }
+      if (flickerOverlayEl) {
+        var maxOverlay = reducedMotion ? 0.35 : 0.5;
+        flickerOverlayEl.style.opacity = String(clamp(flDim * maxOverlay, 0, maxOverlay));
+      }
+      if (flT >= 1) {
+        resetShelterLight();
       }
     }
 
@@ -2321,7 +2797,7 @@ var Room = (function () {
           if (Math.abs(targetPitch - curPitch) < 0.0005) {
             curPitch = targetPitch;
           }
-          if (manMoved) {
+          if (manMoved || fovChanged) {
             curPitch = computeCallPitch(curPitch, callAnglesTick.yaw);
           }
         } else {
@@ -2488,9 +2964,8 @@ var Room = (function () {
       }
     }
 
-    if (manMotion) {
-      var manVisible = !!(manGroup && manGroup.visible && manPlane && manPlane.visible);
-      manMotion.update(dt, !reducedMotion && manVisible && !manSwap);
+    if (manAct && manGroup && manGroup.visible && !manSwap) {
+      manAct.update(dt);
     }
 
     updateBillboards();
@@ -2502,19 +2977,6 @@ var Room = (function () {
 
     if (running && !hiddenPaused) {
       rafId = requestAnimationFrame(tick);
-    }
-  }
-
-  function setManCut(cut) {
-    if (!manMotion) {
-      return;
-    }
-    manMotion.setCut(cut);
-    if (reducedMotion || !manGroup || !manGroup.visible || !manPlane || !manPlane.visible || manSwap) {
-      manMotion.update(0, false);
-    }
-    if (!running && renderer && scene && camera) {
-      renderer.render(scene, camera);
     }
   }
 
@@ -2531,8 +2993,17 @@ var Room = (function () {
     pick: pick,
     screenPosition: screenPosition,
     setMan: setMan,
-    setManCut: setManCut,
+    resetMan: resetMan,
+    playMan: playMan,
+    setManLoop: setManLoop,
+    manAction: manAction,
+    setTension: setTension,
+    setManApproach: setManApproach,
+    getManScreenInfo: getManScreenInfo,
+    flickerShelterLight: flickerShelterLight,
+    resetShelterLight: resetShelterLight,
     setPolice: setPolice,
+    policeDriveDuration: function () { return POLICE_DRIVE_DURATION; },
     setBlackout: setBlackout,
     setIdleSway: setIdleSway,
     setOnFrame: setOnFrame,

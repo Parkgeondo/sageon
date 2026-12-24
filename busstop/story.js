@@ -276,6 +276,24 @@ var STORY = {
     ],
     learnedNote: '내가 할 수 있는 것에 적었어요.',
     restartButton: '처음부터 다시 하기'
+  },
+  manAct: {
+    hint: '남자의 행동을 지켜보세요. 이상한 순간에 눌러요.',
+    idleLine: '지금은 가만히 서 있어요.',
+    closerLine: '아까보다 가까이 서 있습니다.',
+    motions: {
+      side: { sheet: 'manListen', still: 0, frames: [[0, 1400], [1, 260], [0, 900]] },
+      listen: { sheet: 'manListen', still: 5, action: 'listen', frames: [[0, 200], [1, 130], [2, 130], [3, 130], [4, 170], [5, 900], [6, 420], [7, 1000], [8, 170], [9, 260]] },
+      front: { sheet: 'manLook', still: 0, frames: [[0, 1300], [9, 500], [0, 800]] },
+      look: { sheet: 'manLook', still: 5, action: 'look', frames: [[0, 180], [1, 130], [2, 130], [3, 150], [4, 420], [5, 900], [6, 700], [7, 160], [8, 150], [9, 300]] },
+      rub: { sheet: 'manRub', still: 4, action: 'rub', frames: [[0, 180], [1, 140], [2, 150], [3, 170], [4, 160], [5, 160], [6, 160], [4, 160], [7, 170], [5, 160], [8, 700], [9, 420], [2, 150], [1, 160]] }
+    },
+    loops: { room: ['side', 'listen', 'side', 'side', 'listen'], door: ['front', 'look', 'front'], near: ['front', 'rub', 'front', 'rub', 'look'] },
+    actions: {
+      listen: { title: '몸을 기울여요', text: '내 쪽으로 몸을 기울입니다. 통화하는지 엿들으려는 것 같아요.' },
+      look: { title: '주변을 살펴요', text: '길 양쪽을 살핍니다. 보는 사람이 없는지 확인하는 것 같아요.' },
+      rub: { title: '손을 비벼요', text: '손을 천천히 비빕니다. 내가 전화를 끊기만 기다리는 것 같아요.' }
+    }
   }
 };
 

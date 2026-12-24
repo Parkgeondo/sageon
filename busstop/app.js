@@ -36,16 +36,23 @@ var App = (function () {
     lastX: 0,
     lastY: 0,
     dragged: false,
-    hotspotId: null
+    hotspotId: null,
+    downAction: null,
+    downAt: 0
   };
+  var hotspotDownState = null;
+  var hotspotKeyDownState = null;
   var suppressHotspotClickUntil = 0;
 
+  var AMBIENT_BASE_GAIN = 0.5;
   var audioCtx = null;
   var audioCtxOp = null;
   var audioCtxOpSeq = 0;
   var sfxBuffers = {};
   var sfxDecodeStarted = false;
   var ambientEntry = null;
+  var hushLevel = 1;
+  var pendingIntroStepsToken = 0;
   var activeSfxNodes = new Set();
   var voiceAudio = null;
   var voiceTimer = null;
@@ -53,6 +60,7 @@ var App = (function () {
   var pendingVisibleAdvance = null;
 
   var waitAutoTimer = null;
+  var waitCarFarTimer = null;
   var roadAutoCloseTimer = null;
   var roadLineActive = false;
   var roadLineTypedDone = false;
@@ -65,6 +73,32 @@ var App = (function () {
   var callManPose = 'room';
   var gameOverState = null;
   var suppressChoiceClickUntil = 0;
+
+  var hasSeenManAction = false;
+  var manApproachTarget = 0;
+  var manApproachDone = 0;
+  var manOffScreenSince = 0;
+  var manCloserPendingToast = false;
+  var manCloserToastShown = false;
+  var flickerPending = false;
+  var flickerDone = false;
+  var flickerTimer = null;
+  var flickerHushTimer = null;
+  var introWaiting = false;
+  var introWaitTimer = null;
+  var introFadeTimer = null;
+  var callHesitateTimer = null;
+  var callHesitateHushTimer = null;
+  var callReliefTimer = null;
+  var callTapState = {
+    active: false,
+    id: null,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    downAction: null,
+    downAt: 0
+  };
 
   var endingIndex = 0;
   var endingTimer = null;
@@ -477,10 +511,19 @@ var App = (function () {
     stopTypewriter();
     toastTimer = null;
     waitAutoTimer = null;
+    waitCarFarTimer = null;
     roadAutoCloseTimer = null;
     voiceTimer = null;
     endingTimer = null;
     endingBlackoutTimer = null;
+    introWaitTimer = null;
+    introFadeTimer = null;
+    flickerTimer = null;
+    flickerHushTimer = null;
+    callHesitateTimer = null;
+    callHesitateHushTimer = null;
+    callReliefTimer = null;
+    pendingIntroStepsToken = 0;
   }
 
   function bumpToken() {
@@ -638,7 +681,7 @@ var App = (function () {
       return;
     }
     sfxDecodeStarted = true;
-    var keys = ['night', 'steps', 'car', 'tension'];
+    var keys = ['night', 'steps', 'step1', 'flicker', 'car', 'carFar'];
     for (var i = 0; i < keys.length; i++) {
       (function (key) {
         var src = SFX[key];
@@ -662,13 +705,16 @@ var App = (function () {
           if (key === 'night' && !ambientEntry && wantsAudioContextRunning()) {
             startAmbient();
           }
+          if (key === 'steps') {
+            tryPlayPendingIntroSteps();
+          }
         }).catch(function () {});
       })(keys[i]);
     }
   }
 
-  function registerSfxNode(srcNode, gainNode, isAmbient) {
-    var entry = { src: srcNode, gain: gainNode, ambient: !!isAmbient };
+  function registerSfxNode(srcNode, gainNode, isAmbient, panNode) {
+    var entry = { src: srcNode, gain: gainNode, pan: panNode || null, ambient: !!isAmbient };
     activeSfxNodes.add(entry);
     srcNode.onended = function () {
       activeSfxNodes.delete(entry);
@@ -678,6 +724,11 @@ var App = (function () {
       try {
         srcNode.disconnect();
       } catch (err) {}
+      if (entry.pan) {
+        try {
+          entry.pan.disconnect();
+        } catch (err) {}
+      }
       try {
         gainNode.disconnect();
       } catch (err) {}
@@ -699,8 +750,39 @@ var App = (function () {
     try {
       entry.src.disconnect();
     } catch (err) {}
+    if (entry.pan) {
+      try {
+        entry.pan.disconnect();
+      } catch (err) {}
+    }
     try {
       entry.gain.disconnect();
+    } catch (err) {}
+  }
+
+  function setHush(level, sec) {
+    var clamped = Math.max(0, Math.min(1, Number(level)));
+    hushLevel = isFinite(clamped) ? clamped : 1;
+    if (!ambientEntry || !audioCtx || audioCtx.state === 'closed') {
+      return;
+    }
+    try {
+      var param = ambientEntry.gain.gain;
+      var now = audioCtx.currentTime;
+      var target = AMBIENT_BASE_GAIN * hushLevel;
+      var dur = Number(sec);
+      if (typeof param.cancelAndHoldAtTime === 'function') {
+        param.cancelAndHoldAtTime(now);
+      } else {
+        var cur = param.value;
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(cur, now);
+      }
+      if (!isFinite(dur) || dur <= 0) {
+        param.setValueAtTime(target, now);
+      } else {
+        param.linearRampToValueAtTime(target, now + dur);
+      }
     } catch (err) {}
   }
 
@@ -722,19 +804,19 @@ var App = (function () {
       var src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
-      var hasMargin = buf.duration > 0.2;
-      if (hasMargin) {
-        src.loopStart = 0.05;
-        src.loopEnd = buf.duration - 0.05;
-      }
       var gain = ctx.createGain();
       var now = ctx.currentTime;
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.8, now + 1.2);
+      var target = AMBIENT_BASE_GAIN * hushLevel;
+      if (target <= 0.0001) {
+        gain.gain.setValueAtTime(0, now);
+      } else {
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(target, now + 1.2);
+      }
       src.connect(gain);
       gain.connect(ctx.destination);
       ambientEntry = registerSfxNode(src, gain, true);
-      src.start(now, hasMargin ? 0.05 : 0);
+      src.start(now, 0);
     } catch (err) {
       stopAmbient();
     }
@@ -758,18 +840,42 @@ var App = (function () {
       try {
         entry.src.disconnect();
       } catch (err) {}
+      if (entry.pan) {
+        try {
+          entry.pan.disconnect();
+        } catch (err) {}
+      }
       try {
         entry.gain.disconnect();
       } catch (err) {}
     }
   }
 
-  function playSfx(key, gainVal) {
+  function tryPlayPendingIntroSteps() {
+    if (!pendingIntroStepsToken) {
+      return;
+    }
+    if (pendingIntroStepsToken !== runToken || phase !== 'intro') {
+      pendingIntroStepsToken = 0;
+      return;
+    }
+    if (!soundOn || !startedOnce || document.hidden || !sfxBuffers.steps) {
+      return;
+    }
+    pendingIntroStepsToken = 0;
+    playSfx('steps', 0.7);
+  }
+
+  function playSfx(key, gainVal, panVal, offsetSec, fadeInSec) {
     if (!soundOn || !startedOnce || document.hidden) {
       return;
     }
     var buf = sfxBuffers[key];
     if (!buf) {
+      return;
+    }
+    var offset = (typeof offsetSec === 'number' && isFinite(offsetSec) && offsetSec > 0) ? offsetSec : 0;
+    if (offset > 0 && isFinite(buf.duration) && offset >= buf.duration) {
       return;
     }
     var ctx = ensureAudioContext();
@@ -780,11 +886,30 @@ var App = (function () {
       var src = ctx.createBufferSource();
       src.buffer = buf;
       var gain = ctx.createGain();
-      gain.gain.value = typeof gainVal === 'number' ? gainVal : 1;
-      src.connect(gain);
-      gain.connect(ctx.destination);
-      registerSfxNode(src, gain, false);
-      src.start();
+      var targetGain = typeof gainVal === 'number' ? gainVal : 1;
+      var fadeIn = (typeof fadeInSec === 'number' && isFinite(fadeInSec) && fadeInSec > 0)
+        ? fadeInSec
+        : (offset > 0 ? 0.25 : 0);
+      var now = ctx.currentTime;
+      if (fadeIn > 0 && targetGain > 0) {
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(targetGain, now + fadeIn);
+      } else {
+        gain.gain.setValueAtTime(targetGain, now);
+      }
+      var panNode = null;
+      if (typeof panVal === 'number' && isFinite(panVal) && typeof ctx.createStereoPanner === 'function') {
+        panNode = ctx.createStereoPanner();
+        panNode.pan.value = Math.max(-1, Math.min(1, panVal));
+        src.connect(gain);
+        gain.connect(panNode);
+        panNode.connect(ctx.destination);
+      } else {
+        src.connect(gain);
+        gain.connect(ctx.destination);
+      }
+      registerSfxNode(src, gain, false, panNode);
+      src.start(now, offset);
     } catch (err) {}
   }
 
@@ -850,71 +975,6 @@ var App = (function () {
         osc.start(t);
         osc.stop(t + 0.26);
       }
-    } catch (err) {}
-  }
-
-  // 짧은 차 문 닫는 소리 (Web Audio 합성)
-  function playCarDoorClose() {
-    if (!soundOn || !startedOnce || document.hidden) {
-      return;
-    }
-    var ctx = ensureAudioContext();
-    if (!ctx) {
-      return;
-    }
-    try {
-      var now = ctx.currentTime;
-
-      // 저음 묵직한 충격
-      var thud = ctx.createOscillator();
-      var thudGain = ctx.createGain();
-      thud.type = 'sine';
-      thud.frequency.setValueAtTime(118, now);
-      thud.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-      thudGain.gain.setValueAtTime(0.0001, now);
-      thudGain.gain.linearRampToValueAtTime(0.24, now + 0.01);
-      thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-      thud.connect(thudGain);
-      thudGain.connect(ctx.destination);
-      registerSfxNode(thud, thudGain, false);
-      thud.start(now);
-      thud.stop(now + 0.24);
-
-      // 감쇠 노이즈 (문틀 밀폐음)
-      var nLen = Math.floor(ctx.sampleRate * 0.14);
-      var nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
-      var nData = nBuf.getChannelData(0);
-      for (var i = 0; i < nLen; i++) {
-        nData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.04));
-      }
-      var nSrc = ctx.createBufferSource();
-      nSrc.buffer = nBuf;
-      var nFilter = ctx.createBiquadFilter();
-      nFilter.type = 'lowpass';
-      nFilter.frequency.setValueAtTime(420, now);
-      var nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.16, now);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-      nSrc.connect(nFilter);
-      nFilter.connect(nGain);
-      nGain.connect(ctx.destination);
-      registerSfxNode(nSrc, nGain, false);
-      nSrc.start(now);
-
-      // 작은 걸쇠 딸깍
-      var latch = ctx.createOscillator();
-      var latchGain = ctx.createGain();
-      latch.type = 'triangle';
-      latch.frequency.setValueAtTime(860, now + 0.04);
-      latch.frequency.exponentialRampToValueAtTime(340, now + 0.075);
-      latchGain.gain.setValueAtTime(0.0001, now + 0.04);
-      latchGain.gain.linearRampToValueAtTime(0.045, now + 0.046);
-      latchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
-      latch.connect(latchGain);
-      latchGain.connect(ctx.destination);
-      registerSfxNode(latch, latchGain, false);
-      latch.start(now + 0.04);
-      latch.stop(now + 0.09);
     } catch (err) {}
   }
 
@@ -1146,7 +1206,10 @@ var App = (function () {
     ensureSfxDecoded();
     if (!ambientEntry) {
       startAmbient();
+    } else {
+      setHush(hushLevel, 0);
     }
+    tryPlayPendingIntroSteps();
     var session = voiceSession;
     if (!session || session.done || session.token !== runToken || session.muted || session.audioFailed) {
       return;
@@ -1236,6 +1299,7 @@ var App = (function () {
       if (!ambientEntry) {
         startAmbient();
       }
+      tryPlayPendingIntroSteps();
     } else {
       syncAudioContext();
     }
@@ -1284,18 +1348,88 @@ var App = (function () {
     els.hotspots.hidden = true;
   }
 
+  function resetToastPosition() {
+    if (!els.toast) {
+      return;
+    }
+    els.toast.classList.remove('toast--above-dialogue');
+    els.toast.style.top = '';
+    els.toast.style.bottom = '';
+  }
+
+  function getDialogueTopRect() {
+    if (!els.dialogue || els.dialogue.hidden) {
+      return null;
+    }
+    var wrapRect = els.dialogue.getBoundingClientRect();
+    var boxRect = els.dialogueBox ? els.dialogueBox.getBoundingClientRect() : null;
+    if (wrapRect && wrapRect.height > 0) {
+      if (boxRect && boxRect.height > 0) {
+        return { top: Math.max(wrapRect.top, boxRect.top) };
+      }
+      return { top: wrapRect.top };
+    }
+    if (boxRect && boxRect.height > 0) {
+      return { top: boxRect.top };
+    }
+    return null;
+  }
+
+  function updateActionCaptionPosition() {
+    if (!els.toast || els.toast.hidden || !els.toast.classList.contains('toast--action') || phase !== 'call') {
+      resetToastPosition();
+      return;
+    }
+    var appRect = els.app ? els.app.getBoundingClientRect() : null;
+    var screenH = (appRect && appRect.height > 0) ? appRect.height : window.innerHeight;
+    if (!(screenH < 640)) {
+      resetToastPosition();
+      return;
+    }
+    var dlgTopInfo = getDialogueTopRect();
+    if (!dlgTopInfo) {
+      resetToastPosition();
+      return;
+    }
+    var containerBottom = (appRect && appRect.height > 0) ? appRect.bottom : screenH;
+    var bottomPx = Math.max(8, containerBottom - dlgTopInfo.top + 8);
+    els.toast.classList.add('toast--above-dialogue');
+    els.toast.style.top = 'auto';
+    els.toast.style.bottom = bottomPx + 'px';
+  }
+
   function showToast(text, duration) {
     toastTimer = cancelTimer(toastTimer);
+    els.toast.classList.remove('toast--action');
+    resetToastPosition();
     els.toast.textContent = text;
     els.toast.hidden = false;
     toastTimer = safeTimeout(function () {
       els.toast.hidden = true;
+      els.toast.classList.remove('toast--action');
+      resetToastPosition();
       toastTimer = null;
     }, duration || 2000);
   }
 
+  function showActionCaption(text, duration) {
+    toastTimer = cancelTimer(toastTimer);
+    els.toast.classList.add('toast--action');
+    els.toast.textContent = text;
+    els.toast.hidden = false;
+    updateActionCaptionPosition();
+    toastTimer = safeTimeout(function () {
+      els.toast.hidden = true;
+      els.toast.classList.remove('toast--action');
+      resetToastPosition();
+      toastTimer = null;
+    }, duration || 2600);
+  }
+
   function hideToast() {
     toastTimer = cancelTimer(toastTimer);
+    els.toast.classList.remove('toast--action');
+    resetToastPosition();
     els.toast.hidden = true;
   }
 
@@ -1308,6 +1442,12 @@ var App = (function () {
       return false;
     }
     cluesFound.push(id);
+    if (cluesFound.length === 1 || cluesFound.length === 2) {
+      manApproachTarget = Math.min(2, Math.max(manApproachTarget, cluesFound.length));
+    }
+    if (cluesFound.length === 2 && !flickerDone) {
+      flickerPending = true;
+    }
     renderClueBags();
     flashScene();
     showToast(STORY.ui.clueToastPrefix + STORY.clues[id].title, 2000);
@@ -1390,12 +1530,64 @@ var App = (function () {
     dot.setAttribute('aria-hidden', 'true');
     dot.textContent = String(num);
     btn.appendChild(dot);
+    btn.addEventListener('pointerdown', function () {
+      if ((phase !== 'explore' && phase !== 'wait') || !els.clueDrawer.hidden || Room.isUnfocusing()) {
+        return;
+      }
+      hotspotDownState = {
+        id: id,
+        action: typeof Room.manAction === 'function' ? Room.manAction() : null,
+        at: performance.now()
+      };
+    });
+    btn.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar') {
+        return;
+      }
+      if (ev.altKey || ev.ctrlKey || ev.metaKey) {
+        return;
+      }
+      hotspotDownState = null;
+      if ((phase !== 'explore' && phase !== 'wait') || !els.clueDrawer.hidden || Room.isUnfocusing()) {
+        hotspotKeyDownState = null;
+        return;
+      }
+      if (ev.repeat) {
+        return;
+      }
+      hotspotKeyDownState = {
+        id: id,
+        action: typeof Room.manAction === 'function' ? Room.manAction() : null,
+        at: performance.now()
+      };
+    });
+    btn.addEventListener('blur', function () {
+      if (hotspotKeyDownState && hotspotKeyDownState.id === id) {
+        hotspotKeyDownState = null;
+      }
+    });
+    btn.addEventListener('focus', function () {
+      if (hotspotKeyDownState && hotspotKeyDownState.id !== id) {
+        hotspotKeyDownState = null;
+      }
+    });
     btn.addEventListener('click', function (ev) {
       ev.stopPropagation();
       if (ev.detail !== 0 && (pointerState.active || performance.now() < suppressHotspotClickUntil)) {
         return;
       }
-      onItemSelected(id);
+      var savedAction = undefined;
+      if (ev.detail === 0) {
+        if (hotspotKeyDownState && hotspotKeyDownState.id === id) {
+          savedAction = hotspotKeyDownState.action;
+        }
+        hotspotKeyDownState = null;
+        hotspotDownState = null;
+      } else if (hotspotDownState && hotspotDownState.id === id) {
+        savedAction = hotspotDownState.action;
+        resetPointerState();
+      }
+      onItemSelected(id, savedAction);
     });
     els.hotspots.appendChild(btn);
     hotspotButtons[id] = btn;
@@ -1510,6 +1702,9 @@ var App = (function () {
       }
       typeState.index += 1;
       els.dialogueText.textContent = typeState.fullText.slice(0, typeState.index);
+      if (phase === 'call' && els.toast && !els.toast.hidden && els.toast.classList.contains('toast--action')) {
+        updateActionCaptionPosition();
+      }
       if (typeState.index < typeState.fullText.length) {
         scheduleTypewriterStep(expected);
       } else if (typeState.onDone) {
@@ -1548,6 +1743,7 @@ var App = (function () {
       els.dialogueText.textContent = typeState.fullText;
       if (phase === 'call') {
         updateCallSafeArea();
+        updateActionCaptionPosition();
       }
       if (typeState.onDone) {
         var cb = typeState.onDone;
@@ -1585,6 +1781,7 @@ var App = (function () {
       }
       if (phase === 'call') {
         updateCallSafeArea();
+        updateActionCaptionPosition();
       }
       if (options.onTyped) {
         options.onTyped();
@@ -1592,6 +1789,7 @@ var App = (function () {
     });
     if (phase === 'call') {
       updateCallSafeArea();
+      updateActionCaptionPosition();
     }
   }
 
@@ -1622,6 +1820,10 @@ var App = (function () {
   }
 
   function onDialogueBoxActivate() {
+    if (phase === 'intro' && introFadeTimer) {
+      introFadeTimer = cancelTimer(introFadeTimer);
+      Room.setBlackout(0, true);
+    }
     if (els.dialogue.hidden) {
       return;
     }
@@ -1656,6 +1858,7 @@ var App = (function () {
       }
       if (phase === 'call') {
         updateCallSafeArea();
+        updateActionCaptionPosition();
       }
       return;
     }
@@ -1699,10 +1902,28 @@ var App = (function () {
     els.choiceList.hidden = false;
     if (phase === 'call') {
       updateCallSafeArea();
+      updateActionCaptionPosition();
     }
   }
 
   // ---- 단서 서랍 ----
+  function resetCallTapState() {
+    if (callTapState.id !== null && els.viewport && els.viewport.releasePointerCapture) {
+      try {
+        if (!els.viewport.hasPointerCapture || els.viewport.hasPointerCapture(callTapState.id)) {
+          els.viewport.releasePointerCapture(callTapState.id);
+        }
+      } catch (err) {}
+    }
+    callTapState.active = false;
+    callTapState.id = null;
+    callTapState.startX = 0;
+    callTapState.startY = 0;
+    callTapState.moved = false;
+    callTapState.downAction = null;
+    callTapState.downAt = 0;
+  }
+
   function resetPointerState() {
     if (pointerState.id !== null && els.viewport && els.viewport.releasePointerCapture) {
       try {
@@ -1719,6 +1940,11 @@ var App = (function () {
     pointerState.lastY = 0;
     pointerState.dragged = false;
     pointerState.hotspotId = null;
+    pointerState.downAction = null;
+    pointerState.downAt = 0;
+    hotspotDownState = null;
+    hotspotKeyDownState = null;
+    resetCallTapState();
   }
 
   function openClueDrawer() {
@@ -1776,7 +2002,87 @@ var App = (function () {
       triggerPoliceLight(true);
       return;
     }
+    if (phase === 'explore') {
+      scheduleShelterFlickerIfPending();
+    }
     els.btnClues.focus();
+  }
+
+  function scheduleShelterFlickerIfPending() {
+    if (!flickerPending || flickerDone || phase !== 'explore' || !els.clueDrawer.hidden) {
+      return;
+    }
+    flickerPending = false;
+    flickerDone = true;
+    var fToken = runToken;
+    flickerTimer = cancelTimer(flickerTimer);
+    flickerTimer = safeTimeout(function () {
+      flickerTimer = null;
+      if (fToken !== runToken) {
+        return;
+      }
+      if (phase !== 'explore' || !els.clueDrawer.hidden) {
+        flickerPending = true;
+        flickerDone = false;
+        return;
+      }
+      if (typeof Room.flickerShelterLight === 'function') {
+        Room.flickerShelterLight();
+      }
+      playSfx('flicker', 0.5);
+      setHush(0.3, 0.35);
+      if (typeof Room.playMan === 'function') {
+        Room.playMan('listen');
+      }
+      flickerHushTimer = cancelTimer(flickerHushTimer);
+      flickerHushTimer = safeTimeout(function () {
+        flickerHushTimer = null;
+        if (fToken === runToken && (phase === 'explore' || phase === 'inspect')) {
+          setHush(1, 0.7);
+        }
+      }, 2500, fToken);
+    }, 1200, fToken);
+  }
+
+  function onRoomFrame() {
+    updateHotspots();
+    if (phase === 'explore' && !Room.isUnfocusing() && els.clueDrawer.hidden) {
+      var nextApproachFrac = manApproachDone < manApproachTarget
+        ? (manApproachDone === 0 ? 0.35 : 0.7)
+        : null;
+      var info = typeof Room.getManScreenInfo === 'function'
+        ? Room.getManScreenInfo(nextApproachFrac)
+        : { onScreen: false, fullyOffScreen: false, pan: 0 };
+      if (manApproachDone < manApproachTarget) {
+        if (info.fullyOffScreen) {
+          if (manOffScreenSince === 0) {
+            manOffScreenSince = activeNow();
+          } else if (activeNow() - manOffScreenSince > 700) {
+            manApproachDone += 1;
+            if (typeof Room.setManApproach === 'function') {
+              Room.setManApproach(manApproachDone === 1 ? 0.35 : 0.7);
+            }
+            playSfx('step1', 0.85, info.pan);
+            manCloserPendingToast = true;
+            manOffScreenSince = activeNow();
+          }
+        } else {
+          manOffScreenSince = 0;
+        }
+      } else {
+        manOffScreenSince = 0;
+      }
+      if (manCloserPendingToast && !manCloserToastShown && info.onScreen) {
+        manCloserPendingToast = false;
+        manCloserToastShown = true;
+        if (STORY.manAct && STORY.manAct.closerLine) {
+          showToast(STORY.manAct.closerLine, 2600);
+        }
+      }
+      updateExploreHint(info.onScreen);
+    } else {
+      manOffScreenSince = 0;
+    }
   }
 
   // ---- 단계 진입 ----
@@ -1796,6 +2102,16 @@ var App = (function () {
     gameOverState = null;
     suppressChoiceClickUntil = 0;
     endingIndex = 0;
+    hasSeenManAction = false;
+    manApproachTarget = 0;
+    manApproachDone = 0;
+    manOffScreenSince = 0;
+    manCloserPendingToast = false;
+    manCloserToastShown = false;
+    flickerPending = false;
+    flickerDone = false;
+    introWaiting = false;
+    setHush(1, 0);
     dialogueQueue = [];
     dialogueOnFinish = null;
     dialogueChoicesEnabled = false;
@@ -1820,16 +2136,51 @@ var App = (function () {
     els.topbar.hidden = true;
     els.cover.hidden = false;
     updateEmbeddedMenuUi();
-    Room.setBlackout(0);
+    Room.setTension(0);
+    Room.resetShelterLight();
+    Room.setBlackout(0, true);
     Room.setPolice(false);
-    Room.setMan('room', true);
+    Room.resetMan();
     Room.setIdleSway(true);
+  }
+
+  function beginIntroReveal(token, instant) {
+    if (!introWaiting || token !== runToken) {
+      return;
+    }
+    introWaiting = false;
+    introWaitTimer = cancelTimer(introWaitTimer);
+    if (instant) {
+      introFadeTimer = cancelTimer(introFadeTimer);
+      Room.setBlackout(0, true);
+    } else {
+      var fadeMs = reducedMotion ? 400 : 1600;
+      var fadeStart = activeNow();
+      var stepFade = function () {
+        introFadeTimer = null;
+        if (token !== runToken) {
+          return;
+        }
+        var progress = Math.min(1, Math.max(0, (activeNow() - fadeStart) / fadeMs));
+        var eased = progress < 0.5
+          ? 4 * progress * progress * progress
+          : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+        Room.setBlackout(1 - eased, true);
+        if (progress < 1) {
+          introFadeTimer = safeTimeout(stepFade, 30, token);
+        }
+      };
+      introFadeTimer = safeTimeout(stepFade, 30, token);
+    }
+    showDialogueSequence(STORY.intro.lines, function () {
+      enterExplore();
+    });
   }
 
   function startGame() {
     startedOnce = true;
     clearSceneFlash();
-    bumpToken();
+    var token = bumpToken();
     resetRunData();
     phase = 'intro';
     ensureAudioContext(true);
@@ -1837,25 +2188,33 @@ var App = (function () {
     hideAllScreens();
     setStageClass('intro');
     els.topbar.hidden = false;
-    Room.setBlackout(0);
+    Room.setTension(0);
+    Room.resetShelterLight();
     Room.setPolice(false);
-    Room.setMan('room');
+    Room.resetMan();
     Room.setIdleSway(false);
     Room.unfocus(false);
+    Room.setBlackout(1, true);
     startAmbient();
-    flashScene();
-
-    showDialogueSequence(STORY.intro.lines, function () {
-      enterExplore();
-    });
+    pendingIntroStepsToken = token;
+    tryPlayPendingIntroSteps();
+    introWaiting = true;
+    introWaitTimer = safeTimeout(function () {
+      beginIntroReveal(token, false);
+    }, 1300, token);
   }
 
-  function updateExploreHint() {
+  function updateExploreHint(manOnScreen) {
     var prevText = els.exploreHint.textContent;
     var nextText = prevText;
     if (phase === 'explore') {
+      var manVisible = typeof manOnScreen === 'boolean'
+        ? manOnScreen
+        : (typeof Room.getManScreenInfo === 'function' ? Room.getManScreenInfo().onScreen : false);
       if (allCluesFound()) {
         nextText = STORY.ui.hintPhoneReady;
+      } else if (hasDragged && !hasSeenManAction && manVisible && STORY.manAct && STORY.manAct.hint) {
+        nextText = STORY.manAct.hint;
       } else if (hasDragged) {
         nextText = STORY.ui.hintSearch;
       } else {
@@ -1873,6 +2232,11 @@ var App = (function () {
   }
 
   function enterExplore() {
+    pendingIntroStepsToken = 0;
+    introWaiting = false;
+    introWaitTimer = cancelTimer(introWaitTimer);
+    introFadeTimer = cancelTimer(introFadeTimer);
+    Room.setBlackout(0, true);
     phase = 'explore';
     hideAllScreens();
     setStageClass('explore');
@@ -1883,24 +2247,30 @@ var App = (function () {
     updateExploreBarBounds();
     Room.unfocus(true);
     updateHotspots();
+    scheduleShelterFlickerIfPending();
   }
 
-  function onItemSelected(id) {
+  function onItemSelected(id, capturedAction) {
     if (Room.isUnfocusing()) {
       return;
     }
     if (phase === 'explore') {
-      inspectItem(id);
+      inspectItem(id, capturedAction);
     } else if (phase === 'wait') {
       inspectWaitItem(id);
     }
   }
 
-  function inspectItem(id) {
+  function inspectItem(id, capturedAction) {
     var item = STORY.items[id];
     if (!item) {
       return;
     }
+    var actionAtPress = id === 'man'
+      ? (capturedAction !== undefined
+        ? capturedAction
+        : (typeof Room.manAction === 'function' ? Room.manAction() : null))
+      : null;
     phase = 'inspect';
     hideAllScreens();
     setStageClass('inspect');
@@ -1958,6 +2328,34 @@ var App = (function () {
       return;
     }
 
+    if (id === 'man' && STORY.manAct) {
+      var alreadyHadClue = item.clueId ? hasClue(item.clueId) : true;
+      var actObj = actionAtPress && STORY.manAct.actions ? STORY.manAct.actions[actionAtPress] : null;
+      if (actObj && actObj.text) {
+        hasSeenManAction = true;
+        if (!alreadyHadClue) {
+          addClue(item.clueId);
+          showDialogueSequence([actObj.text].concat(item.lines), function () {
+            enterExplore();
+          });
+        } else {
+          showDialogueSequence([actObj.text], function () {
+            enterExplore();
+          });
+        }
+      } else if (alreadyHadClue) {
+        showDialogueSequence([STORY.manAct.idleLine], function () {
+          enterExplore();
+        });
+      } else {
+        addClue(item.clueId);
+        showDialogueSequence(item.lines, function () {
+          enterExplore();
+        });
+      }
+      return;
+    }
+
     if (item.clueId && !hasClue(item.clueId)) {
       addClue(item.clueId);
     }
@@ -1967,6 +2365,13 @@ var App = (function () {
   }
 
   // ---- 2. 전화 ----
+  function getCallQuestionMood(index) {
+    if (index === 2) {
+      return { tension: 0.85, hush: 0.15 };
+    }
+    return { tension: 0.45, hush: 1 };
+  }
+
   function startCallSequence() {
     var token = bumpToken();
     phase = 'call';
@@ -1976,7 +2381,12 @@ var App = (function () {
     hideAllScreens();
     setStageClass('call');
     els.topbar.hidden = false;
-    Room.setMan('room');
+    Room.resetShelterLight();
+    Room.setTension(0);
+    setHush(1, 0.3);
+    if (manApproachDone === 0) {
+      Room.setMan('room');
+    }
     Room.focus('phone');
 
     safeTimeout(function () {
@@ -2015,6 +2425,8 @@ var App = (function () {
   }
 
   function showCombinePrompt(token) {
+    Room.setTension(0.25);
+    setHush(1, 0.3);
     var combine = STORY.call.combine;
     var selected = [];
     var renderCombine = function (messageText, focusId) {
@@ -2091,8 +2503,9 @@ var App = (function () {
     els.dialogueNext.hidden = true;
     callManPose = 'door';
     Room.setMan('door');
+    setHush(0.25, 0.4);
+    Room.setTension(0.6);
     playSfx('steps', 0.9);
-    playSfx('tension', 0.4);
     safeTimeout(function () {
       if (token !== runToken) {
         return;
@@ -2126,6 +2539,9 @@ var App = (function () {
       playCallClosing(token);
       return;
     }
+    var mood = getCallQuestionMood(index);
+    Room.setTension(mood.tension);
+    setHush(mood.hush, 0.45);
     var showPrompt = function () {
       if (token !== runToken) {
         return;
@@ -2135,6 +2551,27 @@ var App = (function () {
         lockAdvance: true
       });
       var answered = false;
+      callHesitateTimer = cancelTimer(callHesitateTimer);
+      callHesitateHushTimer = cancelTimer(callHesitateHushTimer);
+      callHesitateTimer = safeTimeout(function () {
+        callHesitateTimer = null;
+        if (answered || token !== runToken || phase !== 'call') {
+          return;
+        }
+        var loopArr = STORY.manAct && STORY.manAct.loops && STORY.manAct.loops[callManPose];
+        var motionName = (loopArr && loopArr.indexOf('listen') !== -1) ? 'listen' : 'look';
+        if (typeof Room.playMan === 'function') {
+          Room.playMan(motionName);
+        }
+        setHush(0.1, 0.3);
+        callHesitateHushTimer = cancelTimer(callHesitateHushTimer);
+        callHesitateHushTimer = safeTimeout(function () {
+          callHesitateHushTimer = null;
+          if (!answered && token === runToken && phase === 'call') {
+            setHush(mood.hush, 0.5);
+          }
+        }, 2500, token);
+      }, 7000, token);
       setChoices(q.choices.map(function (c) {
         return {
           label: c.label,
@@ -2143,12 +2580,24 @@ var App = (function () {
               return;
             }
             answered = true;
+            callHesitateTimer = cancelTimer(callHesitateTimer);
+            callHesitateHushTimer = cancelTimer(callHesitateHushTimer);
             if (c.reaction) {
               var restoreState = {
                 callManNearLocked: callManNearLocked,
                 callManPose: callManPose
               };
               setChoices([]);
+              if (c.reaction.gameOver) {
+                setHush(0, 0.15);
+                Room.setTension(1);
+              } else {
+                setHush(0, 0.25);
+                Room.setTension(0.8);
+                if (typeof Room.playMan === 'function') {
+                  Room.playMan('look');
+                }
+              }
               if (c.reaction.manPose) {
                 var wasNear = callManPose === 'near';
                 if (c.reaction.manPose === 'near') {
@@ -2173,7 +2622,17 @@ var App = (function () {
                 }
               });
             } else {
-              askCallQuestion(index + 1, token);
+              setChoices([]);
+              dialogueLockedAdvance = true;
+              els.dialogueNext.hidden = true;
+              Room.setTension(Math.max(0, mood.tension - 0.2));
+              callReliefTimer = cancelTimer(callReliefTimer);
+              callReliefTimer = safeTimeout(function () {
+                callReliefTimer = null;
+                if (token === runToken) {
+                  askCallQuestion(index + 1, token);
+                }
+              }, 600, token);
             }
           }
         };
@@ -2220,7 +2679,8 @@ var App = (function () {
     els.gameoverReason.textContent = reason || '';
     els.gameoverScreen.hidden = false;
     els.gameoverScreen.scrollTop = 0;
-    Room.setBlackout(1);
+    Room.setBlackout(1, true);
+    Room.setTension(0);
     playCallDisconnectTone();
     els.gameoverTitle.focus();
   }
@@ -2230,6 +2690,7 @@ var App = (function () {
       return;
     }
     var saved = gameOverState;
+    var mood = getCallQuestionMood(saved.index);
     gameOverState = null;
     var token = bumpToken();
     phase = 'call';
@@ -2240,8 +2701,10 @@ var App = (function () {
     els.topbar.hidden = false;
     els.dialogue.hidden = false;
     Room.setMan(callManPose, true);
-    Room.setBlackout(0);
+    Room.setBlackout(0, true);
     Room.focus('call');
+    setHush(mood.hush, 0.25);
+    Room.setTension(mood.tension);
     updateCallSafeArea(true);
     askCallQuestion(saved.index, token);
     updateCallSafeArea(true);
@@ -2252,6 +2715,8 @@ var App = (function () {
     if (token !== runToken) {
       return;
     }
+    Room.setTension(0);
+    setHush(1, 0.6);
     callManPose = callManNearLocked ? 'near' : 'room';
     Room.setMan(callManPose);
     var closing = STORY.call.closing;
@@ -2289,12 +2754,26 @@ var App = (function () {
     setStageClass('wait');
     els.topbar.hidden = false;
     els.exploreBar.hidden = false;
+    Room.setTension(0);
+    setHush(1, 0.4);
     Room.setMan('room');
     Room.unfocus(true);
     renderClueBags();
     updateExploreHint();
     updateExploreBarBounds();
     updateHotspots();
+
+    waitCarFarTimer = cancelTimer(waitCarFarTimer);
+    waitCarFarTimer = safeTimeout(function () {
+      waitCarFarTimer = null;
+      if (token !== runToken || !waitActive || policeLit) {
+        return;
+      }
+      playSfx('carFar', 0.5);
+      if (typeof Room.playMan === 'function') {
+        Room.playMan('look');
+      }
+    }, 20000, token);
 
     waitAutoTimer = cancelTimer(waitAutoTimer);
     waitAutoTimer = safeTimeout(function () {
@@ -2368,7 +2847,13 @@ var App = (function () {
       return;
     }
     policeArrived = true;
-    playCarDoorClose();
+    var stepsDelay = reducedMotion ? 1500 : 900;
+    safeTimeout(function () {
+      if (token !== runToken || !waitActive) {
+        return;
+      }
+      playSfx('steps', 0.5);
+    }, stepsDelay, token);
     if (phase === 'wait') {
       updateExploreHint();
       updateHotspots();
@@ -2384,6 +2869,7 @@ var App = (function () {
     policeLit = true;
     pendingAutoLight = false;
     waitAutoTimer = cancelTimer(waitAutoTimer);
+    waitCarFarTimer = cancelTimer(waitCarFarTimer);
     var token = runToken;
     roadLineActive = true;
     roadLineTypedDone = false;
@@ -2409,10 +2895,12 @@ var App = (function () {
         scheduleRoadAutoClose(token);
       }
     });
+    var driveSec = typeof Room.policeDriveDuration === 'function' ? Room.policeDriveDuration() : 1.9;
+    var carOffset = reducedMotion ? 7.0 : Math.max(0, 7.7 - driveSec);
+    playSfx('car', 0.75, null, carOffset, 0.25);
     Room.setPolice(true, function () {
       onPoliceCarArrived(token);
     });
-    playSfx('car', 0.75);
   }
 
   function inspectWaitItem(id) {
@@ -2461,6 +2949,8 @@ var App = (function () {
     setStageClass('ending');
     els.topbar.hidden = false;
     els.endingScreen.hidden = false;
+    Room.setTension(0);
+    setHush(1, 0);
     Room.setMan('gone');
 
     var blackout = 0;
@@ -2542,6 +3032,8 @@ var App = (function () {
     els.finalScreen.hidden = false;
     els.finalScreen.scrollTop = 0;
     updateEmbeddedMenuUi();
+    Room.setTension(0);
+    setHush(1, 0);
     Room.setPolice(false);
     Room.setBlackout(1);
     menuSignals.learned();
@@ -2604,7 +3096,40 @@ var App = (function () {
     els.btnFinalMenu.addEventListener('click', goToParentMenu);
     els.btnErrorMenu.addEventListener('click', goToParentMenu);
 
+    els.app.addEventListener('pointerdown', function (ev) {
+      if (phase !== 'intro') {
+        return;
+      }
+      if (ev.target && ev.target.closest && ev.target.closest('#topbar')) {
+        return;
+      }
+      if (introWaiting) {
+        ev.preventDefault();
+        beginIntroReveal(runToken, true);
+      } else if (introFadeTimer) {
+        introFadeTimer = cancelTimer(introFadeTimer);
+        Room.setBlackout(0, true);
+      }
+    });
+
     els.viewport.addEventListener('pointerdown', function (ev) {
+      if (phase === 'call') {
+        ev.preventDefault();
+        if (callTapState.active) {
+          return;
+        }
+        callTapState.active = true;
+        callTapState.id = ev.pointerId;
+        callTapState.startX = ev.clientX;
+        callTapState.startY = ev.clientY;
+        callTapState.moved = false;
+        callTapState.downAction = typeof Room.manAction === 'function' ? Room.manAction() : null;
+        callTapState.downAt = performance.now();
+        try {
+          els.viewport.setPointerCapture(ev.pointerId);
+        } catch (err) {}
+        return;
+      }
       if (phase !== 'explore' && phase !== 'wait') {
         return;
       }
@@ -2619,6 +3144,7 @@ var App = (function () {
         return;
       }
       var hsBtn = ev.target && ev.target.closest ? ev.target.closest('.hotspot') : null;
+      var hsId = hsBtn && hsBtn.dataset ? hsBtn.dataset.itemId || null : null;
       pointerState.active = true;
       pointerState.id = ev.pointerId;
       pointerState.startX = ev.clientX;
@@ -2626,13 +3152,29 @@ var App = (function () {
       pointerState.lastX = ev.clientX;
       pointerState.lastY = ev.clientY;
       pointerState.dragged = false;
-      pointerState.hotspotId = hsBtn && hsBtn.dataset ? hsBtn.dataset.itemId || null : null;
+      pointerState.hotspotId = hsId;
+      if (hsId && hotspotDownState && hotspotDownState.id === hsId) {
+        pointerState.downAction = hotspotDownState.action;
+        pointerState.downAt = hotspotDownState.at;
+      } else {
+        pointerState.downAction = typeof Room.manAction === 'function' ? Room.manAction() : null;
+        pointerState.downAt = performance.now();
+      }
       try {
         els.viewport.setPointerCapture(ev.pointerId);
       } catch (err) {}
     });
 
     els.viewport.addEventListener('pointermove', function (ev) {
+      if (callTapState.active) {
+        if (ev.pointerId !== callTapState.id) {
+          return;
+        }
+        if (!callTapState.moved && Math.hypot(ev.clientX - callTapState.startX, ev.clientY - callTapState.startY) > 8) {
+          callTapState.moved = true;
+        }
+        return;
+      }
       if (!els.clueDrawer.hidden) {
         resetPointerState();
         return;
@@ -2660,6 +3202,25 @@ var App = (function () {
     });
 
     var endPointer = function (ev) {
+      if (callTapState.active) {
+        if (ev.pointerId !== callTapState.id) {
+          return;
+        }
+        var tapMoved = callTapState.moved || Math.hypot(ev.clientX - callTapState.startX, ev.clientY - callTapState.startY) > 8;
+        var tapDur = performance.now() - callTapState.downAt;
+        var actId = callTapState.downAction;
+        resetCallTapState();
+        if (ev.type === 'pointerup' && !tapMoved && tapDur <= 600 && phase === 'call') {
+          if (Room.pick(ev.clientX, ev.clientY) === 'man') {
+            var actInfo = actId && STORY.manAct && STORY.manAct.actions ? STORY.manAct.actions[actId] : null;
+            if (actInfo && actInfo.text) {
+              hasSeenManAction = true;
+              showActionCaption(actInfo.text, 2600);
+            }
+          }
+        }
+        return;
+      }
       if (!els.clueDrawer.hidden) {
         if (pointerState.active && ev.pointerId === pointerState.id) {
           resetPointerState();
@@ -2678,6 +3239,7 @@ var App = (function () {
       var movedFar = Math.hypot(totalDx, totalDy) > 8;
       var wasDrag = pointerState.dragged || movedFar;
       var hsId = pointerState.hotspotId;
+      var downAction = pointerState.downAction;
       var alreadyDragged = pointerState.dragged;
       resetPointerState();
       if (ev.type === 'pointercancel') {
@@ -2698,19 +3260,41 @@ var App = (function () {
       if (phase === 'explore' || phase === 'wait') {
         if (hsId) {
           suppressHotspotClickUntil = performance.now() + 350;
-          onItemSelected(hsId);
+          onItemSelected(hsId, downAction);
           return;
         }
         var hitId = Room.pick(ev.clientX, ev.clientY);
         if (hitId) {
-          onItemSelected(hitId);
+          onItemSelected(hitId, downAction);
         }
       }
     };
     els.viewport.addEventListener('pointerup', endPointer);
     els.viewport.addEventListener('pointercancel', endPointer);
+    els.viewport.addEventListener('lostpointercapture', function (ev) {
+      if (callTapState.active && ev.pointerId === callTapState.id) {
+        resetCallTapState();
+      }
+      if (pointerState.active && ev.pointerId === pointerState.id) {
+        resetPointerState();
+      }
+    });
 
     window.addEventListener('keydown', function (ev) {
+      if (phase === 'intro' && (ev.key === 'Enter' || ev.key === ' ')) {
+        if (!(ev.target && ev.target.closest && ev.target.closest('#topbar'))) {
+          if (introWaiting) {
+            ev.preventDefault();
+            beginIntroReveal(runToken, true);
+            return;
+          }
+          if (introFadeTimer) {
+            introFadeTimer = cancelTimer(introFadeTimer);
+            Room.setBlackout(0, true);
+          }
+        }
+        return;
+      }
       if ((ev.key === 'Escape' || ev.key === 'Esc') && !els.clueDrawer.hidden) {
         ev.preventDefault();
         closeClueDrawer();
@@ -2747,6 +3331,7 @@ var App = (function () {
       updateExploreBarBounds();
       if (phase === 'call') {
         updateCallSafeArea(true);
+        updateActionCaptionPosition();
       }
       updateHotspots();
     });
@@ -2805,11 +3390,21 @@ var App = (function () {
       return;
     }
 
-    Room.setOnFrame(updateHotspots);
+    Room.setOnFrame(onRoomFrame);
     if (window.ResizeObserver) {
+      var lastCanvasW = els.canvas ? els.canvas.clientWidth : 0;
+      var lastCanvasH = els.canvas ? els.canvas.clientHeight : 0;
       var safeAreaObserver = new ResizeObserver(function () {
+        var cw = els.canvas ? els.canvas.clientWidth : 0;
+        var ch = els.canvas ? els.canvas.clientHeight : 0;
+        if (cw !== lastCanvasW || ch !== lastCanvasH) {
+          lastCanvasW = cw;
+          lastCanvasH = ch;
+          Room.resize();
+        }
         if (phase === 'call') {
           updateCallSafeArea();
+          updateActionCaptionPosition();
         }
         if ((phase === 'explore' || phase === 'wait') && els.exploreBar && !els.exploreBar.hidden) {
           updateExploreBarBounds();
@@ -2817,6 +3412,9 @@ var App = (function () {
       });
       if (els.dialogue) {
         safeAreaObserver.observe(els.dialogue);
+      }
+      if (els.dialogueBox) {
+        safeAreaObserver.observe(els.dialogueBox);
       }
       if (els.topbar) {
         safeAreaObserver.observe(els.topbar);

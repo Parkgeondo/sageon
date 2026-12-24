@@ -10,7 +10,9 @@
   <div id="app" class="stage stage--cover">
     <div class="viewport-wrap" id="viewport-wrap">
       <canvas id="room-canvas" class="room-canvas" aria-label="밤거리 버스 정류장 3D 화면"></canvas>
+      <div id="flicker-overlay" class="flicker-overlay" aria-hidden="true"></div>
       <div class="vignette" aria-hidden="true"></div>
+      <div id="tension-vignette" class="tension-vignette" aria-hidden="true"></div>
       <div id="hotspots" class="hotspots" aria-label="조사할 수 있는 물건"></div>
     </div>
     <div id="scene-flash" class="scene-flash" aria-hidden="true"></div>
@@ -136,7 +138,9 @@
   <script src="story.js"></script>
   <script src="art.js"></script>
   <script src="sfx.js"></script>
-  <script src="man_motion.js"></script>
+  <script src="man_act.js"></script>
+  <script src="surface_art.js"></script>
+  <script src="surface.js"></script>
   <script src="room.js"></script>
   <script src="app.js"></script>
 </body>

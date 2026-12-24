@@ -23,6 +23,16 @@
       pos: "43% 42%"
     },
     {
+      id: "door405",
+      situation: "새벽에 누가 문을 열어 달라고 해요",
+      title: "문 앞에 두고 가세요",
+      image: "door405/cover.jpg",
+      src: "door405/index.html",
+      tab: "현관",
+      color: "#8fa3ad",
+      pos: "50% 38%"
+    },
+    {
       id: "fourth",
       title: "네 번째 집",
       dummy: true
@@ -74,6 +84,12 @@
       ability: "들키지 않고 나를 찾게 하기",
       prompt: "늦은 밤 카페 앞, 옆 사람이 통화를 듣고 있어요. 경찰이 나를 찾게 하려면 무엇을 말할까요?",
       answer: "눈에 띄는 건물이나 간판 하나, 내 옷에서 눈에 띄는 것 하나."
+    },
+    {
+      story: "door405",
+      ability: "문을 열지 않고 신고하기",
+      prompt: "저녁에 누가 관리실에서 왔다며 물이 샌다고 문을 열어 달래요. 뭐라고 할까요?",
+      answer: "문은 안 열어요. 관리실에 먼저 물어볼게요."
     }
   ];
 
@@ -100,10 +116,11 @@
   const recallBodyEl = document.getElementById("recall-body");
 
   const TAB_LAYOUT = [
-    { left: "0%", width: "19%" },
-    { left: "19%", width: "19%" },
-    { left: "38%", width: "27%" },
-    { left: "65%", width: "35%" }
+    { left: "0%", width: "16%" },
+    { left: "16%", width: "16%" },
+    { left: "32%", width: "16%" },
+    { left: "48%", width: "23%" },
+    { left: "71%", width: "29%" }
   ];
   const STACK_STEP_PX = 4;
 
