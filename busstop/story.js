@@ -228,7 +228,11 @@ var STORY = {
       speaker: '경찰',
       audio: 'assets/p4.mp3',
       text: '지금 가고 있어요. 전화는 켜 두세요.'
-    }
+    },
+    stayLines: [
+      '전화는 끊지 않았습니다.',
+      '그 남자도 떠나지 않습니다.'
+    ]
   },
   gameOver: {
     title: '게임 오버',
@@ -239,6 +243,8 @@ var STORY = {
   },
   wait: {
     roadSeen: '사이렌 없이 불빛이 다가옵니다.',
+    manStay: '한 걸음도 떨어지지 않습니다.',
+    manBack: '경찰차를 보고 그 남자가 물러섭니다.',
     policeName: '경찰',
     policeConfirm: '경찰이 곧장 나에게 걸어옵니다.',
     showScarfButton: '초록 목도리를 보여 주기',

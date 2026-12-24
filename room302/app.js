@@ -97,9 +97,12 @@ var App = (function () {
   var lastVisibleCtxTime = null;
 
   var waitAutoTimer = null;
+  var waitBeckonTimer = null;
+  var waitListenTimer = null;
   var doorbellTimer = null;
   var waitActive = false;
   var pendingAutoLight = false;
+  var pendingWaitManBack = false;
   var policeLit = false;
   var doorbellRung = false;
   var callManNearLocked = false;
@@ -143,6 +146,13 @@ var App = (function () {
   var endingBlackoutTimer = null;
 
   var keypadCount = 0;
+  var callKeypadActive = false;
+  var callKeypadLocked = false;
+  var callKeypadToken = 0;
+  var suppressKeypadUntil = 0;
+  var callKeypadDoneTimer = null;
+  var keypadIgnoreClickKey = null;
+  var suppressDialogueClickFromKeypad = false;
   var reducedMotion = false;
   var flashActive = false;
   var flashTimer = null;
@@ -209,15 +219,10 @@ var App = (function () {
     els.pointsList = document.getElementById('points-list');
     els.btnPointsNext = document.getElementById('btn-points-next');
 
-    els.keypadScreen = document.getElementById('keypad-screen');
-    els.keypadTitle = document.getElementById('keypad-title');
-    els.keypadPoliceSpeaker = document.getElementById('keypad-police-speaker');
-    els.keypadPoliceText = document.getElementById('keypad-police-text');
+    els.callKeypad = document.getElementById('call-keypad');
     els.keypadFeedback = document.getElementById('keypad-feedback');
     els.keypadGrid = document.getElementById('keypad-grid');
     els.keypadNote = document.getElementById('keypad-note');
-    els.btnKeypadNext = document.getElementById('btn-keypad-next');
-    els.btnKeypadSkip = document.getElementById('btn-keypad-skip');
 
     els.finalScreen = document.getElementById('final-screen');
     els.finalLabel = document.getElementById('final-label');
@@ -432,12 +437,7 @@ var App = (function () {
     }
     els.btnPointsNext.textContent = STORY.keyPoints.nextButton;
 
-    els.keypadTitle.textContent = STORY.keypad.title;
-    els.keypadPoliceSpeaker.textContent = STORY.keypad.police.speaker;
-    els.keypadPoliceText.textContent = STORY.keypad.police.text;
-    els.keypadNote.textContent = STORY.keypad.note;
-    els.btnKeypadNext.textContent = STORY.keypad.nextButton;
-    els.btnKeypadSkip.textContent = STORY.keypad.skipButton;
+    els.keypadNote.textContent = STORY.call.keys.note;
     els.finalLabel.textContent = STORY.finalCard.label;
     els.finalHeadline.textContent = STORY.finalCard.headline;
     els.finalLearnedNote.textContent = STORY.finalCard.learnedNote;
@@ -571,11 +571,19 @@ var App = (function () {
     quietRestoreTimer = null;
     callIdleTimer = null;
     callIdleHushTimer = null;
+    callKeypadDoneTimer = null;
     waitAutoTimer = null;
+    waitBeckonTimer = null;
+    waitListenTimer = null;
     doorbellTimer = null;
     voiceTimer = null;
     endingTimer = null;
     endingBlackoutTimer = null;
+    clearKeypadDoneGuard();
+  }
+
+  function clearKeypadDoneGuard() {
+    suppressDialogueClickFromKeypad = false;
   }
 
   function bumpToken() {
@@ -744,7 +752,6 @@ var App = (function () {
 
   function isClockMutedPhase() {
     return (
-      phase === 'keypad' ||
       phase === 'case' ||
       phase === 'points' ||
       phase === 'gameover' ||
@@ -1285,8 +1292,13 @@ var App = (function () {
     playSfx(SND.knock, { volume: 0.85 });
   }
 
-  function playDtmf(key) {
+  function playDtmf(key, scale) {
     if (!soundOn || !startedOnce || document.hidden) {
+      return;
+    }
+    var volScale = (typeof scale === 'number' && isFinite(scale)) ? Math.max(0, scale) : 1;
+    var peak = 0.045 * volScale;
+    if (peak <= 0.0001) {
       return;
     }
     var ctx = ensureAudioContext();
@@ -1308,8 +1320,8 @@ var App = (function () {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.045, now + 0.01);
-        g.gain.setValueAtTime(0.045, now + 0.11);
+        g.gain.linearRampToValueAtTime(peak, now + 0.01);
+        g.gain.setValueAtTime(peak, now + 0.11);
         g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
         osc.connect(g);
         g.connect(ctx.destination);
@@ -1757,12 +1769,12 @@ var App = (function () {
     els.dialogue.hidden = true;
     els.choiceList.hidden = true;
     els.choiceList.innerHTML = '';
+    hideCallKeypad();
     els.clueDrawer.hidden = true;
     els.gameoverScreen.hidden = true;
     els.endingScreen.hidden = true;
     els.caseScreen.hidden = true;
     els.pointsScreen.hidden = true;
-    els.keypadScreen.hidden = true;
     els.finalScreen.hidden = true;
     els.hotspots.hidden = true;
   }
@@ -1928,7 +1940,7 @@ var App = (function () {
         dot.textContent = String(num);
         btn.appendChild(dot);
         btn.addEventListener('pointerdown', function () {
-          if (phase === 'explore') {
+          if (phase === 'explore' || phase === 'wait') {
             hotspotDownAction = { id: id, action: Room.manAction() };
           } else {
             hotspotDownAction = { id: null, action: undefined };
@@ -2126,6 +2138,7 @@ var App = (function () {
     els.dialogue.scrollTop = 0;
     els.choiceList.hidden = true;
     els.choiceList.innerHTML = '';
+    hideCallKeypad();
     if (els.app) {
       els.app.classList.remove('is-deciding');
     }
@@ -2355,6 +2368,7 @@ var App = (function () {
     els.clueDrawer.hidden = true;
     setDrawerBackgroundInert(false);
     els.btnClues.focus();
+    maybeShowWaitManBack();
   }
 
   // ---- 단계 진입 ----
@@ -2374,6 +2388,7 @@ var App = (function () {
     quietActive = false;
     waitActive = false;
     pendingAutoLight = false;
+    pendingWaitManBack = false;
     policeLit = false;
     doorbellRung = false;
     callManNearLocked = false;
@@ -2383,6 +2398,12 @@ var App = (function () {
     suppressChoiceClickUntil = 0;
     endingIndex = 0;
     keypadCount = 0;
+    callKeypadActive = false;
+    callKeypadLocked = false;
+    callKeypadToken = 0;
+    suppressKeypadUntil = 0;
+    keypadIgnoreClickKey = null;
+    clearKeypadDoneGuard();
     dialogueQueue = [];
     dialogueOnFinish = null;
     dialogueChoicesEnabled = false;
@@ -2572,7 +2593,7 @@ var App = (function () {
     if (phase === 'explore') {
       inspectItem(id, capturedAction);
     } else if (phase === 'wait') {
-      inspectWaitItem(id);
+      inspectWaitItem(id, capturedAction);
     }
   }
 
@@ -2839,14 +2860,16 @@ var App = (function () {
     clearCallIdleTimers();
     var q = STORY.call.questions[index];
     if (!q) {
-      playCallClosing(token);
+      playCallKeys(token);
       return;
     }
     var targetPose = callManNearLocked ? 'near' : (q.manPose || 'door');
     var atm = getQuestionAtmosphere(index);
     if (targetPose === 'near' && !callNearApproached && !(opts && opts.skipNearDelay)) {
       callNearApproached = true;
-      Room.setMan('near');
+      if (Room.getManState() !== 'near') {
+        Room.setMan('near');
+      }
       Room.setTension(0.85);
       setHush(0.15, 0.5);
       playSfx(SND.floor, { volume: 0.82, token: token });
@@ -2861,7 +2884,9 @@ var App = (function () {
       return;
     }
     if (!(opts && opts.skipSetup)) {
-      Room.setMan(targetPose);
+      if (Room.getManState() !== targetPose) {
+        Room.setMan(targetPose);
+      }
       Room.setTension(atm.tension);
       setHush(atm.hush, 0.5);
     }
@@ -2908,14 +2933,14 @@ var App = (function () {
                 }
                 callManNearLocked = true;
               }
-              if (c.reaction.manPose) {
+              if (c.reaction.manPose && Room.getManState() !== c.reaction.manPose) {
                 Room.setMan(c.reaction.manPose);
               }
             } else {
               setHush(0, 0.35);
               Room.setTension(0.8);
               Room.playMan('listen');
-              if (c.reaction.manPose) {
+              if (c.reaction.manPose && Room.getManState() !== c.reaction.manPose) {
                 Room.setMan(c.reaction.manPose);
               }
             }
@@ -2998,6 +3023,107 @@ var App = (function () {
     suppressChoiceClickUntil = performance.now() + 500;
   }
 
+  function setKeypadDisabled(disabled) {
+    if (!els.keypadGrid || !els.keypadGrid.children) {
+      return;
+    }
+    var children = els.keypadGrid.children;
+    for (var i = 0; i < children.length; i++) {
+      children[i].disabled = !!disabled;
+    }
+  }
+
+  function hideCallKeypad() {
+    var wasActive = callKeypadActive;
+    callKeypadActive = false;
+    callKeypadLocked = false;
+    callKeypadToken = 0;
+    keypadCount = 0;
+    suppressKeypadUntil = 0;
+    keypadIgnoreClickKey = null;
+    callKeypadDoneTimer = cancelTimer(callKeypadDoneTimer);
+    setKeypadDisabled(false);
+    if (els.callKeypad) {
+      els.callKeypad.hidden = true;
+    }
+    if (els.dialogue) {
+      els.dialogue.classList.remove('dialogue-wrap--keypad');
+    }
+    if (els.keypadFeedback) {
+      els.keypadFeedback.textContent = '';
+    }
+    if (wasActive && phase === 'call' && Room.getManState() === 'near') {
+      Room.setManLoop('near');
+    }
+  }
+
+  function playCallKeys(token) {
+    if (token !== runToken) {
+      return;
+    }
+    resetCallPointer();
+    hideActionCaption();
+    clearCallIdleTimers();
+    hideCallKeypad();
+    if (Room.getManState() !== 'near') {
+      Room.setMan('near');
+    }
+    Room.setTension(0.85);
+    setHush(0.15, 0.5);
+    showDialogueSequence(STORY.call.keys.lines, function () {
+      if (token !== runToken) {
+        return;
+      }
+      showCallKeypadScene(token);
+    });
+  }
+
+  function showCallKeypadScene(token) {
+    if (token !== runToken) {
+      return;
+    }
+    var keysData = STORY.call.keys;
+    resetCallPointer();
+    hideActionCaption();
+    clearCallIdleTimers();
+    showDialogueSingle(keysData.police.speaker, keysData.police.text, {
+      showNext: false,
+      lockAdvance: true
+    });
+    callKeypadActive = true;
+    callKeypadLocked = false;
+    callKeypadToken = token;
+    keypadCount = 0;
+    keypadIgnoreClickKey = null;
+    clearKeypadDoneGuard();
+    suppressKeypadUntil = activeNow() + 400;
+    setKeypadDisabled(false);
+    els.keypadFeedback.textContent = keysData.guide;
+    els.keypadNote.textContent = keysData.note;
+    Room.setMan('near', true);
+    Room.setManLoop('room');
+    els.dialogue.classList.add('dialogue-wrap--keypad');
+    els.callKeypad.hidden = false;
+    updateCallSafeArea();
+    callIdleTimer = safeTimeout(function () {
+      callIdleTimer = null;
+      if (!callKeypadActive || callKeypadLocked || keypadCount > 0 || token !== runToken) {
+        return;
+      }
+      Room.playMan('beckon');
+      els.keypadFeedback.textContent = keysData.idleGuide;
+      setHush(0.1, 0.4);
+      callIdleHushTimer = safeTimeout(function () {
+        callIdleHushTimer = null;
+        if (!callKeypadActive || callKeypadLocked || token !== runToken) {
+          return;
+        }
+        setHush(0.15, 0.6);
+      }, 2500, token);
+    }, 7000, token);
+    playVoice(keysData.police.audio, token, null, keysData.police.text);
+  }
+
   function playCallClosing(token) {
     if (token !== runToken) {
       return;
@@ -3005,30 +3131,50 @@ var App = (function () {
     resetCallPointer();
     hideActionCaption();
     clearCallIdleTimers();
-    Room.setTension(0);
-    setHush(1, 0.6);
-    Room.setMan(callManNearLocked ? 'near' : 'room');
+    Room.setTension(0.5);
+    setHush(0.4, 0.6);
+    if (Room.getManState() !== 'near') {
+      Room.setMan('near');
+    }
     var closing = STORY.call.closing;
     var advanced = false;
-    var goWait = function () {
+    var goStay = function () {
       if (advanced || token !== runToken) {
         return;
       }
       advanced = true;
-      enterWait();
+      stopVoice(false);
+      resetCallPointer();
+      hideActionCaption();
+      showDialogueSequence(STORY.call.stayLines, function () {
+        if (token !== runToken) {
+          return;
+        }
+        enterWait();
+      });
     };
     playDialogueWithVoice(closing.speaker, closing.text, closing.audio, token, {
       showNext: true,
       lockAdvance: false,
       afterVoiceMs: 700,
-      onAdvance: goWait
+      onAdvance: goStay
     });
     dialogueQueue = [{ speaker: closing.speaker, text: closing.text }];
     dialogueQueueIndex = 0;
-    dialogueOnFinish = goWait;
+    dialogueOnFinish = goStay;
   }
 
   // ---- 3. 기다리기 ----
+  function maybeShowWaitManBack() {
+    if (!pendingWaitManBack || !waitActive || phase !== 'wait' || !els.clueDrawer.hidden) {
+      return;
+    }
+    pendingWaitManBack = false;
+    if (STORY.wait && STORY.wait.manBack) {
+      showActionCaption(STORY.wait.manBack);
+    }
+  }
+
   function enterWait() {
     var token = bumpToken();
     phase = 'wait';
@@ -3036,20 +3182,40 @@ var App = (function () {
     gameOverState = null;
     waitActive = true;
     pendingAutoLight = false;
+    pendingWaitManBack = false;
     policeLit = false;
     doorbellRung = false;
     hideAllScreens();
     setStageClass('wait');
     els.topbar.hidden = false;
     els.exploreBar.hidden = false;
-    Room.setTension(0);
-    setHush(1, 0.5);
-    Room.setMan('room');
+    Room.setTension(0.4);
+    setHush(0.5, 0.4);
+    if (Room.getManState() !== 'near') {
+      Room.setMan('near');
+    }
     Room.unfocus(true);
     renderClueBags();
     updateExploreHint();
     updateExploreBarBounds();
     updateHotspots();
+
+    waitBeckonTimer = safeTimeout(function () {
+      waitBeckonTimer = null;
+      if (token !== runToken || !waitActive || policeLit || phase !== 'wait' || !els.clueDrawer.hidden) {
+        return;
+      }
+      playSfx(SND.floor, { volume: 0.7, token: token });
+      Room.playMan('beckon');
+    }, 6000, token);
+
+    waitListenTimer = safeTimeout(function () {
+      waitListenTimer = null;
+      if (token !== runToken || !waitActive || policeLit || phase !== 'wait' || !els.clueDrawer.hidden) {
+        return;
+      }
+      Room.playMan('listen');
+    }, 14000, token);
 
     waitAutoTimer = safeTimeout(function () {
       waitAutoTimer = null;
@@ -3083,6 +3249,7 @@ var App = (function () {
     updateExploreHint();
     updateExploreBarBounds();
     updateHotspots();
+    maybeShowWaitManBack();
   }
 
   function triggerPoliceLight(showLine) {
@@ -3092,6 +3259,8 @@ var App = (function () {
     policeLit = true;
     pendingAutoLight = false;
     waitAutoTimer = cancelTimer(waitAutoTimer);
+    waitBeckonTimer = cancelTimer(waitBeckonTimer);
+    waitListenTimer = cancelTimer(waitListenTimer);
     Room.setPolice(true);
     var token = runToken;
 
@@ -3099,15 +3268,26 @@ var App = (function () {
     doorbellTimer = cancelTimer(doorbellTimer);
     doorbellTimer = safeTimeout(function () {
       doorbellTimer = null;
-      if (!waitActive) {
+      if (!waitActive || token !== runToken) {
         return;
       }
       doorbellRung = true;
+      pendingWaitManBack = true;
       playDoorbell();
-      Room.playMan('listen');
+      if (reducedMotion) {
+        Room.setMan('room');
+        Room.playMan('listen');
+      } else {
+        Room.setManLoop('room');
+        Room.setMan('room');
+        Room.playMan('listen');
+      }
+      Room.setTension(0.1);
+      setHush(1, 0.8);
       if (phase === 'wait') {
         updateExploreHint();
         updateHotspots();
+        maybeShowWaitManBack();
       }
     }, 2000, token);
 
@@ -3123,7 +3303,18 @@ var App = (function () {
     }
   }
 
-  function inspectWaitItem(id) {
+  function inspectWaitItem(id, capturedActionArg) {
+    if (id === 'room') {
+      var capturedAction = capturedActionArg !== undefined ? capturedActionArg : Room.manAction();
+      var actInfo = (capturedAction && STORY.manAct && STORY.manAct.actions && STORY.manAct.actions[capturedAction]) || null;
+      if (actInfo) {
+        hasSeenAction = true;
+        showActionCaption(actInfo.text);
+      } else if (STORY.wait && STORY.wait.manStay) {
+        showActionCaption(STORY.wait.manStay);
+      }
+      return;
+    }
     if (id === 'window' && !policeLit) {
       triggerPoliceLight(true);
       return;
@@ -3163,6 +3354,7 @@ var App = (function () {
     var token = bumpToken();
     waitActive = false;
     pendingAutoLight = false;
+    pendingWaitManBack = false;
     phase = 'ending';
     endingIndex = 0;
     hideAllScreens();
@@ -3251,7 +3443,37 @@ var App = (function () {
         btn.textContent = k;
         var label = k === '*' ? '별표' : (k === '#' ? '우물 정' : '숫자 ' + k);
         btn.setAttribute('aria-label', label);
-        btn.addEventListener('click', function () {
+        btn.addEventListener('pointerdown', function (ev) {
+          if (ev && (ev.isPrimary === false || (typeof ev.button === 'number' && ev.button !== 0))) {
+            return;
+          }
+          var wasLocked = callKeypadLocked;
+          keypadIgnoreClickKey = k;
+          onKeypadPress(k);
+          if (!wasLocked && callKeypadLocked) {
+            suppressDialogueClickFromKeypad = true;
+          }
+        });
+        btn.addEventListener('pointercancel', clearKeypadDoneGuard);
+        btn.addEventListener('keydown', function (ev) {
+          if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar') {
+            return;
+          }
+          ev.preventDefault();
+          if (ev.repeat) {
+            return;
+          }
+          onKeypadPress(k);
+        });
+        btn.addEventListener('click', function (ev) {
+          if (keypadIgnoreClickKey === k) {
+            keypadIgnoreClickKey = null;
+            clearKeypadDoneGuard();
+            if (ev && ev.stopPropagation) {
+              ev.stopPropagation();
+            }
+            return;
+          }
           onKeypadPress(k);
         });
         els.keypadGrid.appendChild(btn);
@@ -3259,36 +3481,47 @@ var App = (function () {
     }
   }
 
-  function enterKeypad() {
-    var token = bumpToken();
-    phase = 'keypad';
-    keypadCount = 0;
-    hideAllScreens();
-    setStageClass('keypad');
-    els.topbar.hidden = false;
-    els.keypadScreen.hidden = false;
-    els.keypadFeedback.textContent = STORY.keypad.guide;
-    els.btnKeypadNext.hidden = true;
-    els.btnKeypadSkip.hidden = false;
-    Room.setBlackout(1);
-    playVoice(STORY.keypad.police.audio, token, null, STORY.keypad.police.text);
-  }
-
   function onKeypadPress(key) {
-    if (phase !== 'keypad') {
+    if (phase !== 'call' || !callKeypadActive || callKeypadLocked || callKeypadToken !== runToken) {
       return;
     }
-    playDtmf(key);
+    if (activeNow() < suppressKeypadUntil) {
+      return;
+    }
+    callIdleTimer = cancelTimer(callIdleTimer);
+    playDtmf(key, 0.4);
     if (!/^[0-9]$/.test(key)) {
       return;
     }
     keypadCount += 1;
+    var keysData = STORY.call.keys;
     if (keypadCount === 1) {
-      els.keypadFeedback.textContent = STORY.keypad.tapOne;
+      els.keypadFeedback.textContent = keysData.tapOne;
     } else if (keypadCount >= 2) {
-      els.keypadFeedback.textContent = STORY.keypad.tapTwo;
-      els.btnKeypadSkip.hidden = true;
-      els.btnKeypadNext.hidden = false;
+      callKeypadLocked = true;
+      setKeypadDisabled(true);
+      clearCallIdleTimers();
+      els.keypadFeedback.textContent = keysData.tapTwo;
+      var token = callKeypadToken;
+      callKeypadDoneTimer = cancelTimer(callKeypadDoneTimer);
+      callKeypadDoneTimer = safeTimeout(function () {
+        callKeypadDoneTimer = null;
+        if (token !== runToken || phase !== 'call') {
+          return;
+        }
+        stopVoice(false);
+        resetCallPointer();
+        hideActionCaption();
+        hideCallKeypad();
+        updateCallSafeArea();
+        Room.setTension(0.5);
+        showDialogueSequence(keysData.heardLines, function () {
+          if (token !== runToken) {
+            return;
+          }
+          playCallClosing(token);
+        });
+      }, 700, token);
     }
   }
 
@@ -3358,8 +3591,18 @@ var App = (function () {
         }
       }
     });
-    els.dialogueBox.addEventListener('click', onDialogueBoxActivate);
+    els.dialogueBox.addEventListener('pointerdown', function () {
+      clearKeypadDoneGuard();
+    });
+    els.dialogueBox.addEventListener('click', function () {
+      if (suppressDialogueClickFromKeypad) {
+        clearKeypadDoneGuard();
+        return;
+      }
+      onDialogueBoxActivate();
+    });
     els.dialogueBox.addEventListener('keydown', function (ev) {
+      clearKeypadDoneGuard();
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
         onDialogueBoxActivate();
@@ -3396,15 +3639,14 @@ var App = (function () {
     });
 
     els.btnCaseNext.addEventListener('click', enterPoints);
-    els.btnPointsNext.addEventListener('click', enterKeypad);
-    els.btnKeypadNext.addEventListener('click', enterFinalCard);
-    els.btnKeypadSkip.addEventListener('click', enterFinalCard);
+    els.btnPointsNext.addEventListener('click', enterFinalCard);
     els.btnRestart.addEventListener('click', enterCover);
     els.btnCoverMenu.addEventListener('click', goToParentMenu);
     els.btnFinalMenu.addEventListener('click', goToParentMenu);
     els.btnErrorMenu.addEventListener('click', goToParentMenu);
 
     els.viewport.addEventListener('pointerdown', function (ev) {
+      clearKeypadDoneGuard();
       if (phase === 'intro') {
         if (introWaiting) {
           beginIntroWake(true);
@@ -3454,7 +3696,7 @@ var App = (function () {
       pointerState.lastY = ev.clientY;
       pointerState.dragged = false;
       pointerState.hotspotId = hsId;
-      pointerState.manAction = (phase === 'explore')
+      pointerState.manAction = (phase === 'explore' || phase === 'wait')
         ? ((hsId && hotspotDownAction.id === hsId) ? hotspotDownAction.action : Room.manAction())
         : undefined;
       try {
@@ -3539,6 +3781,9 @@ var App = (function () {
           return;
         }
         var hitId = Room.pick(ev.clientX, ev.clientY);
+        if (!hitId && phase === 'wait' && Room.pickMan(ev.clientX, ev.clientY)) {
+          hitId = 'room';
+        }
         if (hitId) {
           onItemSelected(hitId, downAction);
         }
@@ -3585,10 +3830,14 @@ var App = (function () {
         }
       }
     };
+    window.addEventListener('pointerdown', clearKeypadDoneGuard, true);
+    window.addEventListener('keydown', clearKeypadDoneGuard, true);
+    window.addEventListener('pointercancel', clearKeypadDoneGuard);
     window.addEventListener('pointerup', endCallPointer);
     window.addEventListener('pointercancel', endCallPointer);
     window.addEventListener('blur', function () {
       resetCallPointer();
+      clearKeypadDoneGuard();
     });
 
     window.addEventListener('keydown', function (ev) {
@@ -3655,6 +3904,7 @@ var App = (function () {
           hideSeq += 1;
         }
         resetPointerState();
+        clearKeypadDoneGuard();
         pauseAllTimers(nowMs);
         pauseSoundForHide();
       } else {

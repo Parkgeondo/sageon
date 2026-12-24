@@ -61,6 +61,11 @@
         <span id="dialogue-next" class="dialogue-next" aria-hidden="true" hidden></span>
       </div>
       <div id="choice-list" class="choice-list" hidden></div>
+      <div id="call-keypad" class="call-keypad" hidden>
+        <p id="keypad-feedback" class="keypad-feedback" role="status" aria-live="polite"></p>
+        <div id="keypad-grid" class="keypad-grid" role="group" aria-label="휴대폰 숫자판"></div>
+        <p id="keypad-note" class="keypad-note"></p>
+      </div>
     </section>
 
     <section id="clue-drawer" class="drawer-backdrop" hidden aria-modal="true" role="dialog" aria-labelledby="clue-drawer-title">
@@ -106,23 +111,6 @@
         <h2 id="points-title" class="info-title" tabindex="-1">이 신고에서 기억할 점</h2>
         <ol id="points-list" class="points-list"></ol>
         <div class="info-actions"><button id="btn-points-next" class="btn btn-primary" type="button">다음으로</button></div>
-      </div>
-    </section>
-
-    <section id="keypad-screen" class="keypad-screen" hidden aria-labelledby="keypad-title">
-      <div class="keypad-inner">
-        <h2 id="keypad-title" class="keypad-title">지금은 말하지 않아도 신고할 수 있어요.</h2>
-        <div class="keypad-police-box">
-          <p id="keypad-police-speaker" class="dialogue-speaker">경찰</p>
-          <p id="keypad-police-text" class="keypad-police-text">말하기 어려우면, 숫자 버튼을 눌러 주세요.</p>
-        </div>
-        <p id="keypad-feedback" class="keypad-feedback" role="status" aria-live="polite">아무 숫자나 두 번 눌러 보세요.</p>
-        <div id="keypad-grid" class="keypad-grid" role="group" aria-label="휴대폰 숫자판"></div>
-        <p id="keypad-note" class="keypad-note">연습 화면이에요. 전화는 걸리지 않아요.</p>
-        <div class="keypad-actions">
-          <button id="btn-keypad-next" class="btn btn-primary" type="button" hidden>다음으로</button>
-          <button id="btn-keypad-skip" class="btn btn-secondary" type="button">건너뛰기</button>
-        </div>
       </div>
     </section>
 

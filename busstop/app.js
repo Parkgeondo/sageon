@@ -61,12 +61,15 @@ var App = (function () {
 
   var waitAutoTimer = null;
   var waitCarFarTimer = null;
+  var waitRubTimer = null;
+  var waitLookTimer = null;
   var roadAutoCloseTimer = null;
   var roadLineActive = false;
   var roadLineTypedDone = false;
   var roadLineTypedAt = 0;
   var waitActive = false;
   var pendingAutoLight = false;
+  var pendingManBackCaption = false;
   var policeLit = false;
   var policeArrived = false;
   var callManNearLocked = false;
@@ -512,6 +515,8 @@ var App = (function () {
     toastTimer = null;
     waitAutoTimer = null;
     waitCarFarTimer = null;
+    waitRubTimer = null;
+    waitLookTimer = null;
     roadAutoCloseTimer = null;
     voiceTimer = null;
     endingTimer = null;
@@ -2002,6 +2007,9 @@ var App = (function () {
       triggerPoliceLight(true);
       return;
     }
+    if (phase === 'wait') {
+      showPendingManBackCaption();
+    }
     if (phase === 'explore') {
       scheduleShelterFlickerIfPending();
     }
@@ -2095,6 +2103,7 @@ var App = (function () {
     roadLineTypedDone = false;
     roadLineTypedAt = 0;
     pendingAutoLight = false;
+    pendingManBackCaption = false;
     policeLit = false;
     policeArrived = false;
     callManNearLocked = false;
@@ -2257,7 +2266,7 @@ var App = (function () {
     if (phase === 'explore') {
       inspectItem(id, capturedAction);
     } else if (phase === 'wait') {
-      inspectWaitItem(id);
+      inspectWaitItem(id, capturedAction);
     }
   }
 
@@ -2377,6 +2386,7 @@ var App = (function () {
     phase = 'call';
     callManNearLocked = false;
     callManPose = 'room';
+    pendingManBackCaption = false;
     gameOverState = null;
     hideAllScreens();
     setStageClass('call');
@@ -2663,6 +2673,7 @@ var App = (function () {
   function enterGameOver(index, reason, restoreState) {
     bumpToken();
     phase = 'gameover';
+    pendingManBackCaption = false;
     gameOverState = {
       index: index,
       callManNearLocked: !!(restoreState && restoreState.callManNearLocked),
@@ -2694,6 +2705,7 @@ var App = (function () {
     gameOverState = null;
     var token = bumpToken();
     phase = 'call';
+    pendingManBackCaption = false;
     callManNearLocked = saved.callManNearLocked;
     callManPose = saved.callManPose;
     hideAllScreens();
@@ -2715,58 +2727,103 @@ var App = (function () {
     if (token !== runToken) {
       return;
     }
-    Room.setTension(0);
-    setHush(1, 0.6);
-    callManPose = callManNearLocked ? 'near' : 'room';
-    Room.setMan(callManPose);
+    Room.setTension(0.5);
+    setHush(0.4, 0.6);
+    if (callManPose !== 'near') {
+      callManPose = 'near';
+      Room.setMan('near');
+    }
     var closing = STORY.call.closing;
     var advanced = false;
-    var goWait = function () {
+    var goStay = function () {
       if (advanced || token !== runToken) {
         return;
       }
       advanced = true;
-      enterWait();
+      stopVoice(false);
+      showDialogueSequence(STORY.call.stayLines, function () {
+        if (token !== runToken) {
+          return;
+        }
+        enterWait();
+      });
     };
     playDialogueWithVoice(closing.speaker, closing.text, closing.audio, token, {
       showNext: true,
       lockAdvance: false,
       afterVoiceMs: 700,
-      onAdvance: goWait
+      onAdvance: goStay
     });
     dialogueQueue = [{ speaker: closing.speaker, text: closing.text }];
     dialogueQueueIndex = 0;
-    dialogueOnFinish = goWait;
+    dialogueOnFinish = goStay;
   }
 
   // ---- 3. 기다리기 ----
+  function showPendingManBackCaption() {
+    if (!pendingManBackCaption || !waitActive || phase !== 'wait' || !els.clueDrawer.hidden) {
+      return;
+    }
+    pendingManBackCaption = false;
+    if (STORY.wait && STORY.wait.manBack) {
+      showActionCaption(STORY.wait.manBack, 2600);
+    }
+  }
+
   function enterWait() {
+    var wasNear = callManPose === 'near';
     var token = bumpToken();
     phase = 'wait';
     callManNearLocked = false;
-    callManPose = 'room';
+    callManPose = 'near';
     gameOverState = null;
     waitActive = true;
     pendingAutoLight = false;
+    pendingManBackCaption = false;
     policeLit = false;
     policeArrived = false;
     hideAllScreens();
     setStageClass('wait');
     els.topbar.hidden = false;
     els.exploreBar.hidden = false;
-    Room.setTension(0);
-    setHush(1, 0.4);
-    Room.setMan('room');
     Room.unfocus(true);
+    Room.setTension(0.4);
+    setHush(0.5, 0.4);
+    if (!wasNear) {
+      Room.setMan('near');
+    }
     renderClueBags();
     updateExploreHint();
     updateExploreBarBounds();
     updateHotspots();
 
+    waitRubTimer = cancelTimer(waitRubTimer);
+    waitRubTimer = safeTimeout(function () {
+      waitRubTimer = null;
+      if (token !== runToken || !waitActive || policeLit || phase !== 'wait' || !els.clueDrawer.hidden) {
+        return;
+      }
+      playSfx('step1', 0.6);
+      if (typeof Room.playMan === 'function') {
+        Room.playMan('rub');
+      }
+    }, 6000, token);
+
+    waitLookTimer = cancelTimer(waitLookTimer);
+    waitLookTimer = safeTimeout(function () {
+      waitLookTimer = null;
+      if (token !== runToken || !waitActive || policeLit || phase !== 'wait' || !els.clueDrawer.hidden) {
+        return;
+      }
+      if (typeof Room.playMan === 'function') {
+        Room.playMan('look');
+      }
+    }, 13000, token);
+
     waitCarFarTimer = cancelTimer(waitCarFarTimer);
     waitCarFarTimer = safeTimeout(function () {
       waitCarFarTimer = null;
-      if (token !== runToken || !waitActive || policeLit) {
+      if (token !== runToken || !waitActive || policeLit || phase !== 'wait' || !els.clueDrawer.hidden) {
         return;
       }
       playSfx('carFar', 0.5);
@@ -2813,6 +2870,7 @@ var App = (function () {
     updateExploreHint();
     updateExploreBarBounds();
     updateHotspots();
+    showPendingManBackCaption();
   }
 
   function finishRoadSeen(token) {
@@ -2847,6 +2905,11 @@ var App = (function () {
       return;
     }
     policeArrived = true;
+    callManPose = 'room';
+    Room.setMan('room');
+    Room.setTension(0.1);
+    setHush(1, 0.8);
+    pendingManBackCaption = true;
     var stepsDelay = reducedMotion ? 1500 : 900;
     safeTimeout(function () {
       if (token !== runToken || !waitActive) {
@@ -2857,6 +2920,7 @@ var App = (function () {
     if (phase === 'wait') {
       updateExploreHint();
       updateHotspots();
+      showPendingManBackCaption();
     } else if (roadLineActive) {
       scheduleRoadAutoClose(token);
     }
@@ -2870,6 +2934,8 @@ var App = (function () {
     pendingAutoLight = false;
     waitAutoTimer = cancelTimer(waitAutoTimer);
     waitCarFarTimer = cancelTimer(waitCarFarTimer);
+    waitRubTimer = cancelTimer(waitRubTimer);
+    waitLookTimer = cancelTimer(waitLookTimer);
     var token = runToken;
     roadLineActive = true;
     roadLineTypedDone = false;
@@ -2903,7 +2969,7 @@ var App = (function () {
     });
   }
 
-  function inspectWaitItem(id) {
+  function inspectWaitItem(id, capturedAction) {
     if (id === 'road' && !policeLit) {
       triggerPoliceLight(false);
       return;
@@ -2929,6 +2995,22 @@ var App = (function () {
       ]);
       return;
     }
+    if (id === 'man' && STORY.manAct) {
+      var actionAtPress = capturedAction !== undefined
+        ? capturedAction
+        : (typeof Room.manAction === 'function' ? Room.manAction() : null);
+      var actObj = actionAtPress && STORY.manAct.actions ? STORY.manAct.actions[actionAtPress] : null;
+      if (actObj && actObj.text) {
+        hasSeenManAction = true;
+        showActionCaption(actObj.text, 2600);
+      } else {
+        var stayLine = policeArrived
+          ? STORY.manAct.idleLine
+          : (STORY.wait && STORY.wait.manStay ? STORY.wait.manStay : STORY.manAct.idleLine);
+        showActionCaption(stayLine, 2600);
+      }
+      return;
+    }
     var token = runToken;
     phase = 'inspect';
     hideAllScreens();
@@ -2943,6 +3025,7 @@ var App = (function () {
     var token = bumpToken();
     waitActive = false;
     pendingAutoLight = false;
+    pendingManBackCaption = false;
     phase = 'ending';
     endingIndex = 0;
     hideAllScreens();

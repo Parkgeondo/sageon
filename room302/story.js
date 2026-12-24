@@ -234,11 +234,29 @@ var STORY = {
         ]
       }
     ],
+    keys: {
+      lines: ['그 사람이 바로 옆에 섰습니다.', '이제는 한마디도 하기 어렵습니다.'],
+      police: {
+        speaker: '경찰',
+        audio: 'assets/p5.mp3',
+        text: '말하기 어려우면, 숫자 버튼을 눌러 주세요.'
+      },
+      guide: '아무 숫자나 두 번 누르세요.',
+      idleGuide: '어떤 숫자든 괜찮아요. 두 번 누르세요.',
+      tapOne: '똑.',
+      tapTwo: '똑똑.',
+      note: '이야기 속 화면이에요. 전화는 걸리지 않아요.',
+      heardLines: ['경찰이 알아들었습니다.']
+    },
     closing: {
       speaker: '경찰',
       audio: 'assets/p4.mp3',
       text: '금방 도착합니다. 전화는 끊지 않으셔도 돼요.'
-    }
+    },
+    stayLines: [
+      '전화는 끊지 않았습니다.',
+      '그 사람도 떠나지 않습니다.'
+    ]
   },
   gameOver: {
     title: '게임 오버',
@@ -249,6 +267,8 @@ var STORY = {
   },
   wait: {
     windowSeen: '소리 없이 불빛이 들어옵니다.',
+    manStay: '한 걸음도 떨어지지 않습니다.',
+    manBack: '문 두드리는 소리에 그 사람이 물러섭니다.',
     doorConfirm: '밖을 먼저 확인합니다. 경찰이에요.',
     openDoorButton: '문 열기',
     endingLines: [
@@ -273,23 +293,10 @@ var STORY = {
     points: [
       { title: '주소를 먼저 말해요', text: '어디로 가야 하는지 알아야 경찰이 올 수 있어요.' },
       { title: '평범한 주문처럼 말해도 돼요', text: '이 신고에서는 피자 주문이 도와달라는 말이었어요.' },
-      { title: '다시 물으면 짧게 답해요', text: '이 신고에서 경찰은 배달 직원처럼 주소를 확인했어요.' }
+      { title: '다시 물으면 짧게 답해요', text: '이 신고에서 경찰은 배달 직원처럼 주소를 확인했어요.' },
+      { title: '말하기 어려우면 숫자 버튼을 눌러요', text: '경찰이 안내하면 아무 숫자나 두 번 눌러요. 이 장면은 실제 신고에는 없었고, 지금 쓸 수 있는 방법이라 넣었어요.' }
     ],
     nextButton: '다음으로'
-  },
-  keypad: {
-    title: '지금은 말하지 않아도 신고할 수 있어요.',
-    police: {
-      speaker: '경찰',
-      audio: 'assets/p5.mp3',
-      text: '말하기 어려우면, 숫자 버튼을 눌러 주세요.'
-    },
-    guide: '아무 숫자나 두 번 눌러 보세요.',
-    tapOne: '똑.',
-    tapTwo: '똑똑. 이렇게 하면 돼요.',
-    note: '연습 화면이에요. 전화는 걸리지 않아요.',
-    nextButton: '다음으로',
-    skipButton: '건너뛰기'
   },
   finalCard: {
     label: '오늘의 한 문장',

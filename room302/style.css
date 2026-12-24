@@ -1258,118 +1258,59 @@ button:focus-visible,
   border-color: #2f2a20;
 }
 
-.keypad-screen {
-  position: absolute;
-  inset: 0;
-  z-index: 28;
+.call-keypad {
   display: flex;
   flex-direction: column;
-  background-color: var(--black);
-  color: var(--white);
-  padding:
-    calc(72px + var(--safe-top))
-    calc(18px + var(--safe-right))
-    calc(18px + var(--safe-bottom))
-    calc(18px + var(--safe-left));
-  overflow-y: auto;
-}
-
-.keypad-inner {
-  width: 100%;
-  max-width: 400px;
-  margin: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.keypad-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.35;
-  color: var(--white);
-  text-align: center;
-}
-
-.keypad-police-box {
-  padding: 12px 16px;
-  background-color: #141414;
-  border-left: 3px solid var(--yellow);
-}
-
-.keypad-police-text {
-  margin: 0;
-  font-size: var(--fs-body);
-  line-height: 1.45;
-  color: var(--white);
+  gap: 6px;
 }
 
 .keypad-feedback {
   margin: 0;
-  min-height: 28px;
-  font-size: var(--fs-body);
-  font-weight: 700;
-  text-align: center;
+  padding: 8px 14px;
+  background-color: var(--black);
   color: var(--yellow);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
 }
 
 .keypad-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 6px;
 }
 
 .keypad-key {
-  min-height: 54px;
+  min-height: 44px;
+  padding: 6px 0;
   background-color: var(--white);
   color: var(--black);
   font-size: 22px;
-  font-weight: 800;
+  font-weight: 700;
+  line-height: 1.15;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.keypad-key:active {
+.keypad-key:active:not(:disabled) {
   background-color: var(--yellow);
   color: var(--black);
+}
+
+.keypad-key:disabled {
+  cursor: default;
 }
 
 .keypad-note {
   margin: 0;
+  padding: 4px 10px;
+  background-color: rgba(0, 0, 0, 0.72);
+  color: #d8d8d8;
   font-size: 14px;
+  line-height: 1.3;
   text-align: center;
-  color: #cccccc;
-}
-
-.keypad-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 52px;
-}
-
-.keypad-actions .btn-primary {
-  background-color: var(--white);
-  color: var(--black);
-  border: 2px solid var(--white);
-}
-
-.keypad-actions .btn-primary:active {
-  background-color: var(--yellow);
-  border-color: var(--yellow);
-  color: var(--black);
-}
-
-.keypad-actions .btn-secondary {
-  background-color: var(--black);
-  color: var(--white);
-  border: 2px solid var(--white);
-}
-
-.keypad-actions .btn-secondary:active {
-  background-color: #262626;
 }
 
 .final-screen {
@@ -1521,18 +1462,6 @@ button:focus-visible,
   }
   .final-photo {
     display: none;
-  }
-  .keypad-screen {
-    padding-top: calc(64px + var(--safe-top));
-  }
-  .keypad-grid {
-    gap: 8px;
-  }
-  .keypad-key {
-    min-height: 52px;
-  }
-  .keypad-inner {
-    gap: 9px;
   }
 }
 
@@ -1714,57 +1643,34 @@ button:focus-visible,
     font-size: 16px;
   }
 
-  .keypad-screen {
-    padding:
-      calc(60px + var(--safe-top))
-      calc(16px + var(--safe-right))
-      calc(10px + var(--safe-bottom))
-      calc(16px + var(--safe-left));
+  .dialogue-wrap--keypad {
+    gap: 4px;
+    padding-bottom: calc(10px + var(--safe-bottom));
   }
-  .keypad-inner {
-    flex: 0 0 auto;
-    gap: 6px;
+  .dialogue-wrap--keypad .dialogue-box {
+    min-height: 0;
+    padding: 6px 18px 8px 18px;
   }
-  .keypad-title {
-    font-size: 18px;
-    line-height: 1.3;
-  }
-  .keypad-police-box {
-    padding: 8px 12px;
-  }
-  .keypad-police-box .dialogue-speaker {
-    margin-bottom: 2px;
-    font-size: 14px;
-    line-height: 1.2;
-  }
-  .keypad-police-text {
-    font-size: 15px;
-    line-height: 1.35;
+  .call-keypad {
+    gap: 4px;
   }
   .keypad-feedback {
-    min-height: 20px;
-    font-size: 15px;
-    line-height: 1.3;
+    padding: 5px 12px;
+    font-size: 18px;
+    line-height: 1.25;
   }
   .keypad-grid {
     gap: 6px;
   }
   .keypad-key {
-    min-height: 48px;
-    font-size: 20px;
+    min-height: 44px;
+    padding: 4px 0;
+    font-size: 22px;
   }
   .keypad-note {
+    padding: 2px 8px;
     font-size: 14px;
-    line-height: 1.3;
-  }
-  .keypad-actions {
-    min-height: 48px;
-    gap: 6px;
-  }
-  .keypad-actions .btn {
-    min-height: 48px;
-    padding: 10px 16px;
-    font-size: 16px;
+    line-height: 1.25;
   }
 
   .final-screen {
@@ -1821,13 +1727,67 @@ button:focus-visible,
   }
   .dialogue-box,
   .choice-list,
-  .choice-btn {
+  .choice-btn,
+  .call-keypad,
+  .keypad-grid,
+  .keypad-key {
     flex-shrink: 0;
   }
   .dialogue-box,
-  .choice-btn {
+  .choice-btn,
+  .keypad-key {
     scroll-margin-top: 8px;
     scroll-margin-bottom: 18px;
+  }
+  .keypad-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .dialogue-wrap--keypad {
+    max-height: calc(100% - 56px);
+    gap: 4px;
+    padding-top: 0;
+    padding-bottom: calc(8px + var(--safe-bottom));
+    scroll-padding-bottom: calc(8px + var(--safe-bottom));
+  }
+  .dialogue-wrap--keypad .dialogue-box {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 0;
+    padding: 6px 14px;
+  }
+  .dialogue-wrap--keypad .dialogue-speaker {
+    margin: 0;
+    flex-shrink: 0;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .dialogue-wrap--keypad .dialogue-text {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  .dialogue-wrap--keypad .call-keypad {
+    gap: 4px;
+  }
+  .dialogue-wrap--keypad .keypad-feedback {
+    padding: 4px 10px;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .dialogue-wrap--keypad .keypad-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dialogue-wrap--keypad .keypad-key {
+    min-height: 44px;
+    padding: 4px 0;
+    font-size: 20px;
+    line-height: 1.1;
+  }
+  .dialogue-wrap--keypad .keypad-note {
+    padding: 2px 8px;
+    font-size: 14px;
+    line-height: 1.2;
   }
   .dialogue-box:focus-visible {
     outline-offset: -3px;
