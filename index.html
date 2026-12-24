@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>사건백과</title>
+  <meta name="claude:search" content="휴대폰에서 범죄 대응 상황을 3D 공간으로 들어가 연습하는 사건백과의 첫 화면입니다. 302호와 정류장 두 이야기를 열어 체험할 수 있고, 익힌 대처법이 쌓이는 내가 할 수 있는 것 수첩과 다시 떠올리기, 준비 중인 상황과 긴급전화 112 및 1366 안내를 함께 제공합니다.">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="phone-shell" id="phone-shell">
+    <main class="menu-view" id="menu-view">
+      <header class="menu-header">
+        <h1 class="menu-title">사건백과</h1>
+        <p class="menu-lead">어떤 사건을 펼쳐 볼까요?</p>
+      </header>
+
+      <section class="ready-section" aria-label="바로 연습할 수 있는 상황">
+        <div class="ready-list" id="ready-list"></div>
+      </section>
+
+      <footer class="menu-help" aria-label="도움 전화">
+        <a class="help-link help-link-112" href="tel:112">지금 위험하다면 <b>112</b></a>
+        <a class="help-link help-link-1366" href="tel:1366">상담이 필요하면 여성긴급전화 <b>1366</b></a>
+      </footer>
+
+      <section class="notebook-section" id="notebook-section" aria-labelledby="notebook-heading">
+        <div class="notebook-panel">
+          <h2 class="notebook-title" id="notebook-heading">내가 할 수 있는 것</h2>
+          <p class="notebook-empty" id="notebook-empty">이야기를 끝내면 할 수 있는 일이 하나씩 적혀요.</p>
+          <ul class="notebook-list" id="notebook-list" hidden></ul>
+          <p class="notebook-note" id="notebook-note" hidden>연습이 안전을 보장하지는 않아요. 위험하면 먼저 112에 연락하세요.</p>
+        </div>
+      </section>
+
+      <section class="soon-section" id="soon-section" aria-labelledby="soon-heading">
+        <h2 class="section-title" id="soon-heading">준비 중인 상황</h2>
+        <div class="soon-grid" id="soon-grid"></div>
+      </section>
+    </main>
+
+    <div class="recall-overlay" id="recall-overlay" role="dialog" aria-modal="true" aria-labelledby="recall-heading" hidden>
+      <span class="recall-hole recall-hole-top" aria-hidden="true"></span>
+      <span class="recall-hole recall-hole-bottom" aria-hidden="true"></span>
+      <div class="recall-top">
+        <button type="button" class="recall-close-top" id="recall-close-top">닫기</button>
+      </div>
+      <div class="recall-body" id="recall-body"></div>
+    </div>
+  </div>
+</body>
+</html>

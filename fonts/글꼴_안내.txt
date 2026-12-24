@@ -1,0 +1,2 @@
+나눔명조 ExtraBold, 나눔손글씨 펜, Pretendard Variable
+SIL Open Font License 1.1 로 배포되는 글꼴입니다. 저작권 표시와 라이선스 전문은 같은 폴더의 OFL.txt 에 있습니다.
