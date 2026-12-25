@@ -43,6 +43,26 @@
       pos: "50% 45%"
     },
     {
+      id: "motel507",
+      situation: "모텔 방에서 나오지 말라는 전화가 와요",
+      title: "방해하지 마세요",
+      image: "motel507/cover.jpg",
+      src: "motel507/index.html",
+      tab: "모텔",
+      color: "#a58aa6",
+      pos: "50% 40%"
+    },
+    {
+      id: "taxi4827",
+      situation: "손님이 목적지를 자꾸 바꿔요",
+      title: "목적지가 바뀌었어요",
+      image: "taxi4827/cover.jpg",
+      src: "taxi4827/index.html",
+      tab: "택시",
+      color: "#86a894",
+      pos: "50% 45%"
+    },
+    {
       id: "fourth",
       title: "네 번째 집",
       dummy: true
@@ -106,6 +126,18 @@
       ability: "누가 맞는지 몰라도 돕기",
       prompt: "카페에서 일하는데 한 사람이 화장실에 숨었어요. 가족이라는 사람이 와서 봤냐고 물어요.",
       answer: "봤다고도 못 봤다고도 하지 않고, 확인은 112에 맡겨요."
+    },
+    {
+      story: "motel507",
+      ability: "전화 속 사람을 다른 전화로 확인하기",
+      prompt: "은행 직원이라는 사람이 전화를 끊지 말고 앱부터 깔라고 해요. 어떻게 할까요?",
+      answer: "전화를 끊고, 다른 전화로 은행에 직접 물어봐요."
+    },
+    {
+      story: "taxi4827",
+      ability: "수상한 상황을 조용히 알리기",
+      prompt: "가게 손님이 누군가와 통화하면서 상품권을 잔뜩 사려고 해요. 겁먹은 얼굴이에요. 어떻게 할까요?",
+      answer: "따지거나 붙잡지 않고, 들리지 않는 곳에서 112에 알려요."
     }
   ];
 
@@ -131,15 +163,20 @@
   const recallCloseTopBtn = document.getElementById("recall-close-top");
   const recallBodyEl = document.getElementById("recall-body");
 
-  const TAB_LAYOUT = [
-    { left: "0%", width: "15%" },
-    { left: "15%", width: "16%" },
-    { left: "31%", width: "13%" },
-    { left: "44%", width: "16%" },
-    { left: "60%", width: "18%" },
-    { left: "78%", width: "22%" }
+  const FRONT_TAB_LAYOUT = [
+    { left: "0%", width: "17%" },
+    { left: "17%", width: "18%" },
+    { left: "35%", width: "15%" },
+    { left: "50%", width: "19%" },
+    { left: "69%", width: "15%" },
+    { left: "84%", width: "16%" }
   ];
-  const STACK_STEP_PX = 4;
+  const BACK_TAB_LAYOUT = [
+    { left: "6%", width: "38%" },
+    { left: "50%", width: "44%" }
+  ];
+  const BACK_ROW_OFFSET_PX = 36;
+  const STACK_STEP_PX = 2;
 
   const FOLDER_TIE_SVG =
     '<svg class="folder-tie" viewBox="0 0 36 148" fill="none" aria-hidden="true">' +
@@ -549,8 +586,11 @@
     });
 
     readyFolders.forEach((folder, idx) => {
-      const stackPos = dummyCount + (readyCount - 1 - idx);
-      folder.el.style.setProperty("--stack-offset", `${stackPos * STACK_STEP_PX}px`);
+      const stackPos = readyCount - 1 - idx;
+      folder.el.style.setProperty(
+        "--stack-offset",
+        `${BACK_ROW_OFFSET_PX + stackPos * STACK_STEP_PX}px`
+      );
     });
   }
 
@@ -644,8 +684,8 @@
     }, 500);
   }
 
-  function createReadyButton(item, tabIndex, readyIdx) {
-    const layout = TAB_LAYOUT[tabIndex] || { left: "0%", width: "25%" };
+  function createReadyButton(item, readyIdx) {
+    const layout = FRONT_TAB_LAYOUT[readyIdx] || { left: "0%", width: "16%" };
     const folderEl = createEl("div", "folder-item story-card");
     folderEl.style.setProperty("--folder-color", item.color || "#c39a5a");
     folderEl.style.setProperty("--tab-left", layout.left);
@@ -700,8 +740,8 @@
     return folderEl;
   }
 
-  function createDummyFolder(item, tabIndex) {
-    const layout = TAB_LAYOUT[tabIndex] || { left: "0%", width: "25%" };
+  function createDummyFolder(item, dummyIdx) {
+    const layout = BACK_TAB_LAYOUT[dummyIdx] || { left: "6%", width: "40%" };
     const folderEl = createEl("div", "folder-item is-dummy");
     folderEl.style.setProperty("--tab-left", layout.left);
     folderEl.style.setProperty("--tab-width", layout.width);
@@ -732,18 +772,17 @@
   }
 
   function renderMenu() {
-    let tabIndex = 0;
     let readyIdx = 0;
+    let dummyIdx = 0;
     let soonCount = 0;
 
     SITUATIONS.forEach((item) => {
       if (item.src) {
-        readyListEl.appendChild(createReadyButton(item, tabIndex, readyIdx));
-        tabIndex += 1;
+        readyListEl.appendChild(createReadyButton(item, readyIdx));
         readyIdx += 1;
       } else if (item.dummy) {
-        readyListEl.appendChild(createDummyFolder(item, tabIndex));
-        tabIndex += 1;
+        readyListEl.appendChild(createDummyFolder(item, dummyIdx));
+        dummyIdx += 1;
       } else {
         soonGridEl.appendChild(createSoonButton(item));
         soonCount += 1;

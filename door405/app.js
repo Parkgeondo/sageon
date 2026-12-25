@@ -3847,7 +3847,7 @@ var App = (function () {
         }
       }
       if (pointerState.dragged) {
-        Room.addLook(dx, dy);
+        Room.addLook(-dx, -dy);
       }
     });
 
@@ -3878,7 +3878,7 @@ var App = (function () {
       }
       if (wasDrag) {
         if (!alreadyDragged && (totalDx !== 0 || totalDy !== 0)) {
-          Room.addLook(totalDx, totalDy);
+          Room.addLook(-totalDx, -totalDy);
         }
         if (!hasDragged) {
           hasDragged = true;

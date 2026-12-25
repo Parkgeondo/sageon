@@ -151,9 +151,10 @@ a {
 }
 
 .ready-list {
+  --tab-area: 96px;
   position: relative;
   width: 100%;
-  height: clamp(400px, calc(100dvh - 232px), 560px);
+  height: clamp(436px, calc(100dvh - 196px), 596px);
 }
 
 .folder-item {
@@ -213,7 +214,7 @@ a {
   top: 0;
   left: var(--tab-left, 0%);
   width: var(--tab-width, 25%);
-  height: calc(60px - var(--stack-offset, 0px));
+  height: calc(var(--tab-area, 96px) - var(--stack-offset, 0px));
   z-index: 1;
   padding: 0 2px;
   border: 0;
@@ -245,15 +246,14 @@ a {
 }
 
 .folder-item.is-dummy .folder-tab {
-  background: var(--old-folder);
+  background: linear-gradient(180deg, var(--old-folder) 0%, var(--old-folder) 28px, #77857c 44px);
   color: var(--old-ink);
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.15;
-  padding: 0 3px;
-  white-space: normal;
-  word-break: keep-all;
-  text-wrap: balance;
+  line-height: 1.2;
+  padding: 9px 6px 0;
+  align-items: flex-start;
+  white-space: nowrap;
   cursor: default;
   opacity: 1;
 }
@@ -265,7 +265,7 @@ a {
 
 .folder-body {
   position: absolute;
-  inset: calc(60px - var(--stack-offset, 0px)) 0 0 0;
+  inset: calc(var(--tab-area, 96px) - var(--stack-offset, 0px)) 0 0 0;
   background:
     linear-gradient(170deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.14)),
     var(--folder-color, #c39a5a);

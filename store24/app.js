@@ -149,6 +149,7 @@ var App = (function () {
     els.clueFlyImg = document.getElementById('clue-fly-img');
     els.srAnnounce = document.getElementById('sr-announce');
     els.toast = document.getElementById('toast');
+    els.tip = document.getElementById('tip');
 
     els.cover = document.getElementById('cover');
     els.coverLabel = document.getElementById('cover-label');
@@ -393,6 +394,12 @@ var App = (function () {
       var topRect = els.topbar.getBoundingClientRect();
       if (topRect.height > 0) {
         top = Math.max(0, topRect.bottom - canvasRect.top + 8);
+      }
+    }
+    if (els.tip && !els.tip.hidden) {
+      var tipRect = els.tip.getBoundingClientRect();
+      if (tipRect.height > 0) {
+        top = Math.max(top, tipRect.bottom - canvasRect.top + 8);
       }
     }
     var bottom = h;
@@ -1583,6 +1590,7 @@ var App = (function () {
   function hideAllScreens() {
     resetPointerState();
     hideToast();
+    setTip('');
     hideCctvOverlay();
     choiceSelecting = false;
     choiceSelectTimer = cancelTimer(choiceSelectTimer);
@@ -1649,6 +1657,23 @@ var App = (function () {
     els.toast.classList.remove('toast--action');
     resetToastPosition();
     els.toast.hidden = true;
+  }
+
+  // 꼭 필요한 순간에만 지금 해야 할 일을 한 줄로 알린다. 빈 글이면 숨긴다.
+  function setTip(text) {
+    if (!els.tip) {
+      return;
+    }
+    if (!text) {
+      els.tip.hidden = true;
+      els.tip.textContent = '';
+      return;
+    }
+    if (!els.tip.hidden && els.tip.textContent === text) {
+      return;
+    }
+    els.tip.textContent = text;
+    els.tip.hidden = false;
   }
 
   function hasClue(id) {
@@ -3080,6 +3105,7 @@ var App = (function () {
           playSfx('doorOpen', 0.75);
           playSfx('steps', 0.85);
           Room.focus('counter');
+          setTip(STORY.call.tip);
           updateCallSafeArea();
           Room.setTension(0.45);
           setHush(0.4, 0.4);
@@ -3147,6 +3173,7 @@ var App = (function () {
     Room.setTension(mood.tension);
     setHush(mood.hush, 0.35);
     Room.focus('counter');
+    setTip(q.tip);
     updateCallSafeArea();
     setManPose(q.manPose || 'counter');
 
@@ -3241,6 +3268,7 @@ var App = (function () {
       enterAfter(token);
       return;
     }
+    setTip(q.tip);
     if (opts && opts.restorePrompt) {
       var promptEntry = getQuestionPromptEntry(qIndex);
       showDialogueSingle(promptEntry.speaker, promptEntry.text, {
@@ -3280,6 +3308,7 @@ var App = (function () {
               return;
             }
             var restoreState = pickedRestoreState || captureRestoreState('question', qIndex);
+            setTip('');
             setChoices([]);
             var runReaction = function () {
               if (token !== runToken) {
@@ -3408,6 +3437,7 @@ var App = (function () {
       return;
     }
     Room.focus('storage');
+    setTip(STORY.after.tip);
     updateCallSafeArea();
     if (opts && opts.restorePrompt) {
       showDialogueSingle(STORY.after.say.speaker, STORY.after.say.text, {
@@ -3443,6 +3473,7 @@ var App = (function () {
             if (token !== runToken || tried) {
               return;
             }
+            setTip('');
             setChoices([]);
             if (c.next) {
               var afterNextLines = function () {
@@ -3963,7 +3994,7 @@ var App = (function () {
         }
       }
       if (pointerState.dragged) {
-        Room.addLook(dx, dy);
+        Room.addLook(-dx, -dy);
       }
     });
 
@@ -3995,7 +4026,7 @@ var App = (function () {
       }
       if (wasDrag) {
         if (!alreadyDragged && (totalDx !== 0 || totalDy !== 0)) {
-          Room.addLook(totalDx, totalDy);
+          Room.addLook(-totalDx, -totalDy);
         }
         if (!hasDragged) {
           hasDragged = true;

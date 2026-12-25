@@ -57,10 +57,22 @@ var Room = (function () {
   var POLICE_ARRIVE_DUR = 1.6;
   var OFFICER_FADE_DUR = 0.35;
 
-  var OUTSIDE_H = 0.95;
+  // 바깥의 남자: front 그림의 눈높이(y 480)에 맞춘 길 위 크기와 자리
+  var OUTSIDE_H = 0.82;
   var OUTSIDE_W = OUTSIDE_H * ART_ASPECT;
-  var OUTSIDE_Y = 0.48 + OUTSIDE_H / 2;
+  var OUTSIDE_X = 0.165;
+  var OUTSIDE_Y = 0.50 + OUTSIDE_H / 2;
   var OUTSIDE_Z = -2.58;
+  // front 그림(2048x878)에서 남자를 가려야 하는 것: [왼쪽, 위, 오른쪽, 아래] 픽셀
+  var FRONT_ART_W = 2048;
+  var FRONT_ART_H = 878;
+  var DOOR_GLASS_RECT = [1034, 232, 1284, 764];
+  var DOOR_BAR_RECTS = [
+    [1014, 232, 1034, 764],
+    [982, 405, 993, 598],
+    [1055, 405, 1066, 597]
+  ];
+  var DOOR_GLASS_OPACITY = 0.12;
 
   var TAG_POS = { x: 0.95, y: 0.012, z: -1.75 };
   var TAG_W = 0.30;
@@ -72,9 +84,10 @@ var Room = (function () {
     { x: -0.25, y: 0.92, z: 0.135 }
   ];
 
-  var MONITOR_POS = { x: -0.38, y: 2.02, z: 2.575 };
-  var MONITOR_W = 0.42;
-  var MONITOR_H = 0.28;
+  // 뒤쪽 벽 그림 속 감시 화면의 유리 자리와 크기
+  var MONITOR_POS = { x: -0.394, y: 2.042, z: 2.594 };
+  var MONITOR_W = 0.301;
+  var MONITOR_H = 0.224;
 
   var CEILING_LIGHT_BASE = 2.2;
   var CEILING_LAMP_HEX = 0xe8eff8;
@@ -221,7 +234,7 @@ var Room = (function () {
   var drinksWhere = 'none';
 
   var monitorScreenMat = null;
-  var monitorIdleTex = null;
+  var monitorEmptyEntry = null;
   var monitorCctvEntry = null;
   var monitorMode = 'idle';
 
@@ -570,26 +583,6 @@ var Room = (function () {
     ctx.fillRect(20, 62, 92, 10);
     ctx.fillRect(20, 82, 74, 10);
     ctx.fillRect(20, 102, 84, 10);
-    return registerTex(c, 1, 1, true);
-  }
-
-  function makeMonitorIdleTexture() {
-    var c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 170;
-    var ctx = c.getContext('2d');
-    ctx.fillStyle = '#1e2228';
-    ctx.fillRect(0, 0, 256, 170);
-    for (var y = 0; y < 170; y += 4) {
-      ctx.fillStyle = (y % 8 === 0) ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.16)';
-      ctx.fillRect(0, y, 256, 2);
-    }
-    ctx.fillStyle = 'rgba(200, 210, 224, 0.10)';
-    ctx.fillRect(0, 42, 256, 14);
-    ctx.fillRect(0, 116, 256, 8);
-    ctx.strokeStyle = '#333942';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, 252, 166);
     return registerTex(c, 1, 1, true);
   }
 
@@ -1124,9 +1117,39 @@ var Room = (function () {
     tagGroup.add(tagShadow);
   }
 
-  function buildOutside() {
+  function makeFrontPiece(rect, mat, z) {
+    var u0 = rect[0] / FRONT_ART_W;
+    var u1 = rect[2] / FRONT_ART_W;
+    var v0 = 1 - rect[3] / FRONT_ART_H;
+    var v1 = 1 - rect[1] / FRONT_ART_H;
+    var geo = trackGeo(new THREE.PlaneGeometry((u1 - u0) * ROOM_W, (v1 - v0) * ROOM_H));
+    var uv = geo.attributes.uv;
+    for (var i = 0; i < uv.count; i++) {
+      uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+    }
+    var mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(((u0 + u1) / 2 - 0.5) * ROOM_W, (v0 + v1) / 2 * ROOM_H, z);
+    return mesh;
+  }
+
+  // 남자 앞에 유리와 문틀을 한 번 더 그려, 문 밖에 있는 것으로 보이게 한다.
+  function buildDoorFront(mats) {
+    var glassMat = makeFrontWallMaterial('front', 0x1c2430);
+    glassMat.transparent = true;
+    glassMat.opacity = DOOR_GLASS_OPACITY;
+    glassMat.depthWrite = false;
+    var glass = makeFrontPiece(DOOR_GLASS_RECT, glassMat, -2.574);
+    glass.renderOrder = -1;
+    outsideGroup.updateMatrixWorld(true);
+    outsideGroup.attach(glass);
+    for (var i = 0; i < DOOR_BAR_RECTS.length; i++) {
+      outsideGroup.attach(makeFrontPiece(DOOR_BAR_RECTS[i], mats.front, -2.568));
+    }
+  }
+
+  function buildOutside(mats) {
     outsideGroup = new THREE.Group();
-    outsideGroup.position.set(0, OUTSIDE_Y, OUTSIDE_Z);
+    outsideGroup.position.set(OUTSIDE_X, OUTSIDE_Y, OUTSIDE_Z);
     outsideGroup.visible = outsideVisible;
     scene.add(outsideGroup);
 
@@ -1139,7 +1162,14 @@ var Room = (function () {
     });
     var outsideMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(OUTSIDE_W, OUTSIDE_H)), outsideMat);
     outsideMesh.visible = true;
+    outsideMesh.renderOrder = -2;
     outsideGroup.add(outsideMesh);
+
+    var outsideShadow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.42, 0.07)), mats.softShadow);
+    outsideShadow.position.set(0, -OUTSIDE_H / 2 + 0.012, -0.004);
+    outsideShadow.renderOrder = -3;
+    outsideGroup.add(outsideShadow);
+    buildDoorFront(mats);
 
     var entry = loadArtTexture('manLook', function (loaded) {
       loaded.tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -1360,24 +1390,20 @@ var Room = (function () {
     if (!monitorScreenMat) {
       return;
     }
-    if (monitorMode === 'man' && monitorCctvEntry && monitorCctvEntry.ready) {
-      monitorScreenMat.map = monitorCctvEntry.tex;
+    var entry = monitorMode === 'man' ? monitorCctvEntry : monitorEmptyEntry;
+    if (entry && entry.ready) {
+      monitorScreenMat.map = entry.tex;
       monitorScreenMat.color.setHex(0xe8eef5);
-    } else if (monitorMode === 'man') {
+    } else {
       monitorScreenMat.map = null;
       monitorScreenMat.color.setHex(0x2d323a);
-    } else {
-      monitorScreenMat.map = monitorIdleTex;
-      monitorScreenMat.color.setHex(0xd8dee6);
     }
     monitorScreenMat.needsUpdate = true;
   }
 
   function buildMonitor() {
-    monitorIdleTex = makeMonitorIdleTexture();
     monitorScreenMat = trackMat(new THREE.MeshBasicMaterial({
-      map: monitorIdleTex,
-      color: 0xd8dee6,
+      color: 0x2d323a,
       toneMapped: false
     }));
 
@@ -1386,14 +1412,14 @@ var Room = (function () {
     screenMesh.rotation.y = Math.PI;
     scene.add(screenMesh);
 
-    monitorCctvEntry = getSharedArtTexture('cctv', function (loaded) {
+    var onScreenReady = function (loaded) {
       loaded.tex.wrapS = THREE.ClampToEdgeWrapping;
       loaded.tex.wrapT = THREE.ClampToEdgeWrapping;
       loaded.tex.needsUpdate = true;
-      if (monitorMode === 'man') {
-        applyMonitorTexture();
-      }
-    });
+      applyMonitorTexture();
+    };
+    monitorCctvEntry = getSharedArtTexture('cctv', onScreenReady);
+    monitorEmptyEntry = getSharedArtTexture('cctvEmpty', onScreenReady);
     applyMonitorTexture();
   }
 
@@ -2121,7 +2147,7 @@ var Room = (function () {
     buildShell(mats);
     buildCounter(mats);
     buildTag(mats);
-    buildOutside();
+    buildOutside(mats);
     buildDrinks(mats);
     buildMonitor();
     buildPickables();

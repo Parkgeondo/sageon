@@ -93,6 +93,7 @@ var STORY = {
     }
   },
   call: {
+    tip: '경찰이 올 때까지 시간을 벌어야 합니다.',
     lines: [
       { speaker: '나', audio: 'assets/w1.mp3', text: '편의점인데요. 손님이 쫓긴다고 해서 창고에 있어요. 누가 맞는지는 모르겠어요.' },
       { speaker: '경찰', audio: 'assets/p1.mp3', text: '모르셔도 됩니다. 저희가 확인할게요. 전화 끊지 말고 옆에 두세요.' }
@@ -101,6 +102,7 @@ var STORY = {
   },
   questions: [
     {
+      tip: '경찰이 올 때까지 시간을 벌어야 합니다.',
       id: 'q1',
       manPose: 'counter',
       say: [{ speaker: '남자', audio: 'assets/n1.mp3', text: '죄송한데, 제 동생 못 보셨어요? 좀 아픈 애라서요.' }],
@@ -147,6 +149,7 @@ var STORY = {
     }
   ],
   after: {
+    tip: '경찰은 아직 오지 않았습니다.',
     leaveLines: ['종이 다시 울립니다.', '남자가 나갔습니다.'],
     say: { speaker: '손님', audio: 'assets/g2.mp3', text: '갔어요? 저 나가도 돼요?' },
     choices: [
