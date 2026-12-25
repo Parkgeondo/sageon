@@ -106,6 +106,8 @@ var Room = (function () {
   var policeDoorColor = null;
 
   var blackoutValue = 0;
+  var bedroomPlane = null;
+  var manPlaneMesh = null;
 
   var anchors = {};
   var pickables = [];
@@ -877,7 +879,7 @@ var Room = (function () {
     backFar.receiveShadow = true;
     scene.add(backFar);
 
-    addArtPlane('bedroom', 2.6, 2.35, 0.75, CEIL_H / 2, -4.195, 0, { lv: 1 });
+    bedroomPlane = addArtPlane('bedroom', 2.6, 2.35, 0.75, CEIL_H / 2, -4.195, 0, { lv: 1 });
 
     var backLeft = new THREE.Mesh(trackGeo(makeUvBox(0.1, CEIL_H, 1.54)), mats.backWall);
     backLeft.position.set(-0.55, CEIL_H / 2, -3.48);
@@ -945,6 +947,7 @@ var Room = (function () {
     var manPlane = new THREE.Mesh(manGeo, manMat);
     manPlane.position.y = 0.880;
     manPlane.castShadow = true;
+    manPlaneMesh = manPlane;
 
     manBill = new THREE.Group();
     manBill.add(manPlane);
@@ -1907,6 +1910,23 @@ var Room = (function () {
     buildLights();
     if (surface && typeof surface.projectScene === 'function') {
       surface.projectScene(scene);
+    }
+    if (typeof BakeView !== 'undefined' && BakeView) {
+      BakeView.apply({
+        scene: scene,
+        renderer: renderer,
+        renderOnce: renderOnce,
+        floor: mats.floor,
+        alley: mats.nightWindow,
+        bedroom: bedroomPlane,
+        door: manDoorPivot,
+        man: manPlaneMesh,
+        manGroup: manGroup,
+        back: roomBackLight,
+        backBase: ROOM_BACK_LIGHT_BASE,
+        polW: policeWindowLight,
+        polD: policeDoorLight
+      });
     }
     updateManBillboard(0);
 

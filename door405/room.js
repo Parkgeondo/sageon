@@ -80,6 +80,7 @@ var Room = (function () {
   var artImageCache = {};
   var blobTex = null;
   var creaseTex = null;
+  var bedroomPlane = null;
 
   var frontDoorLeafGroup = null;
   var rattleAnim = null;
@@ -998,7 +999,7 @@ var Room = (function () {
     roomFar.receiveShadow = true;
     scene.add(roomFar);
 
-    addArtPlane('bedroom', 2.4, 2.35, 0, CEIL_H / 2, 3.54, Math.PI, { rough: 0.9, colorHex: 0x5c7394 });
+    bedroomPlane = addArtPlane('bedroom', 2.4, 2.35, 0, CEIL_H / 2, 3.54, Math.PI, { rough: 0.9, colorHex: 0x5c7394 });
 
     var roomSideL = new THREE.Mesh(trackGeo(makeUvBox(0.1, CEIL_H, 1.55)), mats.backWall);
     roomSideL.position.set(-1.2, CEIL_H / 2, 2.86);
@@ -1854,6 +1855,21 @@ var Room = (function () {
 
     if (surf) {
       surf.projectScene(scene);
+    }
+    if (typeof BakeView !== 'undefined' && BakeView) {
+      BakeView.apply({
+        scene: scene,
+        renderer: renderer,
+        renderOnce: renderOnce,
+        floor: mats.floor,
+        tile: mats.entryTile,
+        bedroom: bedroomPlane,
+        screen: intercomScreenTex,
+        strip: gapStripMat,
+        intercom: intercomLight,
+        hall: hallFloorLight,
+        hallBase: HALL_LIGHT_MAX
+      });
     }
 
     // 처음 상태

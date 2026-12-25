@@ -2155,6 +2155,13 @@ var Room = (function () {
     buildGuest(mats);
     buildPolice(mats);
     buildLights();
+    if (typeof BakeView !== 'undefined' && BakeView && typeof BakeView.apply === 'function') {
+      BakeView.apply({
+        scene: scene, mats: mats, guest: guestPlane, man: manPlane, officer: officerPlane,
+        lamps: ceilingLights, lampBase: CEILING_LIGHT_BASE, red: policeLightRed, blue: policeLightBlue,
+        renderer: renderer, renderOnce: renderOnce
+      });
+    }
 
     if (blackoutValue > 0) {
       setBlackout(blackoutValue, true);
@@ -3704,6 +3711,9 @@ var Room = (function () {
 
   function dispose() {
     stop();
+    if (typeof BakeView !== 'undefined' && BakeView && typeof BakeView.dispose === 'function') {
+      BakeView.dispose();
+    }
     policeActive = false;
     policeClockFrom = 0;
     policeElapsedMs = 0;
