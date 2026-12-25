@@ -27,6 +27,7 @@ var Room = (function () {
   ];
   var SHEET_COLS = 5;
   var SHEET_ROWS = 2;
+  var STREET_SPOT_BASE = 12.0;
   var SHELTER_SPOT_BASE = 7.2;
   var CEILING_FILL_BASE = 2.4;
   var CEILING_LAMP_HEX = 0xe6effc;
@@ -98,6 +99,10 @@ var Room = (function () {
   var tensionAnim = null;
   var shelterSpotLight = null;
   var ceilingFillLight = null;
+  var streetSpotLight = null;
+  var acrossMat = null;
+  var rowRightMat = null;
+  var rowLeftMat = null;
   var ceilingLampMat = null;
   var roofUnderMat = null;
   var shelterFlicker = null;
@@ -814,9 +819,9 @@ var Room = (function () {
 
   function buildAcrossStreet(mats) {
     // 도로 건너편 건물 배경 그림 (rowLeft/rowRight는 텍스처 공유)
-    addBackdrop('across', 0, 17.0, 8.84, -9.40, 1.0, false);
-    addBackdrop('rowRight', 19.5, 22.0, 11.2, -9.42, 0.92, false);
-    addBackdrop('rowLeft', -19.5, 22.0, 11.48, -9.42, 0.92, false);
+    acrossMat = addBackdrop('across', 0, 17.0, 8.84, -9.40, 1.0, false).material;
+    rowRightMat = addBackdrop('rowRight', 19.5, 22.0, 11.2, -9.42, 0.92, false).material;
+    rowLeftMat = addBackdrop('rowLeft', -19.5, 22.0, 11.48, -9.42, 0.92, false).material;
     addBackdrop('rowLeft', 41.5, 22.0, 11.48, -9.42, 0.92, true);
 
     var westEnd = addBackdrop('rowRight', -29.5, 22.0, 11.2, -3.0, 0.62, false);
@@ -1434,7 +1439,7 @@ var Room = (function () {
     scene.add(skyFill);
 
     // 그림자 등 #1: 오른쪽 가로등 주황빛 (정류장과 남자 방향)
-    var streetSpot = new THREE.SpotLight(0xffb45c, 12.0, 18.0, Math.PI / 2.5, 0.72, 1.2);
+    var streetSpot = new THREE.SpotLight(0xffb45c, STREET_SPOT_BASE, 18.0, Math.PI / 2.5, 0.72, 1.2);
     streetSpot.position.set(2.05, 4.45, -1.75);
     streetSpot.target.position.set(0.35, 0.75, -0.75);
     streetSpot.castShadow = true;
@@ -1443,6 +1448,7 @@ var Room = (function () {
     streetSpot.shadow.radius = 2.4;
     scene.add(streetSpot);
     scene.add(streetSpot.target);
+    streetSpotLight = streetSpot;
 
     // 그림자 등 #2: 정류장 천장 형광등 보조등
     var shelterSpot = new THREE.SpotLight(0xd8e8ff, SHELTER_SPOT_BASE, 10.0, Math.PI / 2.2, 0.75, 1.2);
@@ -1731,6 +1737,9 @@ var Room = (function () {
     renderer.toneMappingExposure = BASE_EXPOSURE;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // 그림자를 드리우는 기둥, 지붕, 의자는 움직이지 않으므로 그림자 지도는 한 번만 그린다
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
 
     artTextureCache = {};
     scene = new THREE.Scene();
@@ -1876,6 +1885,30 @@ var Room = (function () {
     buildLights();
     if (surf && typeof surf.projectScene === 'function') {
       surf.projectScene(scene);
+    }
+    if (typeof BakeView !== 'undefined' && BakeView) {
+      BakeView.apply({
+        scene: scene,
+        renderer: renderer,
+        renderOnce: renderOnce,
+        ground: [mats.sidewalk, mats.asphalt, mats.curb],
+        roof: roofUnderMat,
+        pool: mats.lampPool,
+        streak: mats.wetStreak,
+        across: acrossMat,
+        rowR: rowRightMat,
+        rowL: rowLeftMat,
+        man: manPlane,
+        manGroup: manGroup,
+        police: policeGroup,
+        car: policeCarGroup,
+        officer: policeOfficerGroup,
+        tube: shelterSpotLight,
+        tubeBase: SHELTER_SPOT_BASE,
+        lamp: streetSpotLight,
+        lampBase: STREET_SPOT_BASE,
+        live: policeLightBlue
+      });
     }
 
     resize();
