@@ -2301,3 +2301,8 @@ button:focus-visible,
     display: none !important;
   }
 }
+
+.cover-start:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -431,7 +431,6 @@ var App = (function () {
   function applyStaticCopy() {
     els.coverTitle.textContent = STORY.cover.title;
     els.coverLead.textContent = STORY.cover.lead;
-    els.btnStart.textContent = STORY.cover.startButton;
     els.btnCoverMenu.textContent = STORY.ui.menuButton;
     els.coverFootnote.textContent = STORY.cover.footnote;
     els.webglErrorText.textContent = STORY.ui.webglError;
@@ -4176,6 +4175,8 @@ var App = (function () {
   // ---- 포인터 & 키보드 조작 ----
   function bindControls() {
     els.btnStart.addEventListener('click', onStartClick);
+    els.btnStart.textContent = STORY.cover.startButton;
+    els.btnStart.disabled = false;
     els.btnSound.addEventListener('click', toggleSound);
     els.btnQuit.addEventListener('click', enterCover);
     els.btnClues.addEventListener('click', openClueDrawer);
