@@ -22,19 +22,47 @@
     </div>
 
     <header id="topbar" class="topbar" hidden>
-      <button id="btn-sound" class="topbar-btn" type="button" aria-pressed="true">소리 켜짐</button>
-      <button id="btn-quit" class="topbar-btn" type="button">그만하기</button>
+      <button id="btn-sound" class="topbar-btn topbar-icon-btn" type="button" aria-label="소리 켜짐" aria-pressed="true">
+        <svg id="icon-sound-on" class="topbar-icon topbar-icon--sound-on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M19 5a10 10 0 0 1 0 14"></path>
+        </svg>
+        <svg id="icon-sound-off" class="topbar-icon topbar-icon--sound-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="22" y1="9" x2="16" y2="15"></line>
+          <line x1="16" y1="9" x2="22" y2="15"></line>
+        </svg>
+      </button>
+      <div id="call-status" class="call-status" hidden>
+        <span class="call-status-label">112 통화 중</span>
+        <span id="call-timer" class="call-timer" aria-hidden="true">0:00</span>
+        <span id="call-wave" class="call-wave" aria-hidden="true">
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+        </span>
+      </div>
+      <button id="btn-quit" class="topbar-btn topbar-icon-btn" type="button" aria-label="그만하기">
+        <svg class="topbar-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </header>
+
+    <div id="clue-fly" class="clue-fly" aria-hidden="true" hidden>
+      <img id="clue-fly-img" class="clue-fly-img" alt="">
+    </div>
+    <div id="sr-announce" class="sr-only" role="status" aria-live="polite"></div>
 
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <div id="action-caption" class="action-caption" role="status" aria-live="polite" hidden></div>
 
     <section id="cover" class="cover-screen" aria-labelledby="cover-title">
-      <div class="cover-top">
-        <p id="cover-kicker" class="cover-kicker">사건백과</p>
-        <div class="cover-ruler" aria-hidden="true"></div>
-      </div>
-      <div class="cover-label">
+      <div id="cover-label" class="cover-label">
         <div class="cover-inner">
           <h1 id="cover-title" class="cover-title">피자 라지 한 판</h1>
           <p id="cover-lead" class="cover-lead">302호 안으로 들어갑니다. 화면을 끌어 둘러보고, 물건을 눌러 살펴보세요.</p>
@@ -48,7 +76,7 @@
     </section>
 
     <div id="explore-bar" class="explore-bar" hidden>
-      <div class="explore-bar-inner">
+      <div id="explore-bar-inner" class="explore-bar-inner">
         <p id="explore-hint" class="explore-hint"></p>
         <button id="btn-clues" class="btn btn-secondary clues-btn" type="button">찾은 단서</button>
       </div>

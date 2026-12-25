@@ -4,9 +4,12 @@ var App = (function () {
   var els = {};
   var hotspotButtons = {};
   var exploreBarTop = Infinity;
-  var HOTSPOT_TAG_HALF_HEIGHT = 18;
+  var hotspotMinY = 24;
+  var stageWidth = 0;
+  var HOTSPOT_HALF_SIZE = 24;
   var phase = 'cover';
   var currentQuestionId = null;
+  var nextTalkQuestionIndex = 0;
   var soundOn = true;
   var startedOnce = false;
   var hasDragged = false;
@@ -16,9 +19,25 @@ var App = (function () {
   var cluesFound = [];
   var actionsFound = [];
   var inspectedItems = [];
+  var unlockedChoiceItems = [];
+  var revealedNeedsChoices = [];
+  var pendingClueSettleIds = [];
+  var smsOnHold = false;
   var smsHistory = [];
   var smsTypingEl = null;
   var toastTimer = null;
+
+  var coverStarting = false;
+  var coverExitTimer = null;
+  var clueFlyTimer = null;
+  var clueSettleTimer = null;
+  var choiceSelecting = false;
+  var choiceSelectTimer = null;
+  var dialogueUnfoldTimer = null;
+  var lastDialogueSpeaker = null;
+  var pointsHighlightTimer = null;
+
+  var LOCK_SVG_HTML = '<svg class="choice-lock-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>';
 
   var typeState = {
     fullText: '',
@@ -106,10 +125,13 @@ var App = (function () {
     els.topbar = document.getElementById('topbar');
     els.btnSound = document.getElementById('btn-sound');
     els.btnQuit = document.getElementById('btn-quit');
+    els.clueFly = document.getElementById('clue-fly');
+    els.clueFlyImg = document.getElementById('clue-fly-img');
+    els.srAnnounce = document.getElementById('sr-announce');
     els.toast = document.getElementById('toast');
 
     els.cover = document.getElementById('cover');
-    els.coverKicker = document.getElementById('cover-kicker');
+    els.coverLabel = document.getElementById('cover-label');
     els.coverTitle = document.getElementById('cover-title');
     els.coverLead = document.getElementById('cover-lead');
     els.btnStart = document.getElementById('btn-start');
@@ -133,6 +155,7 @@ var App = (function () {
     els.mismatchQuote = document.getElementById('mismatch-quote');
 
     els.exploreBar = document.getElementById('explore-bar');
+    els.exploreBarInner = document.getElementById('explore-bar-inner');
     els.exploreHint = document.getElementById('explore-hint');
     els.btnClues = document.getElementById('btn-clues');
 
@@ -235,6 +258,12 @@ var App = (function () {
     }, 450);
   }
 
+  function setStyleVar(el, name, value) {
+    if (el && el.style && typeof el.style.setProperty === 'function') {
+      el.style.setProperty(name, value);
+    }
+  }
+
   function renderClueBags() {
     if (!els.btnClues) {
       return;
@@ -245,6 +274,7 @@ var App = (function () {
       var id = STORY.clueOrder[i];
       var clue = STORY.clues[id];
       var bag = document.createElement('span');
+      bag.dataset.clueId = id;
       bag.setAttribute('aria-hidden', 'true');
       if (hasClue(id) && clue) {
         bag.className = 'clue-bag';
@@ -260,14 +290,19 @@ var App = (function () {
         foundTitles.push(clue.title);
       } else {
         bag.className = 'clue-bag clue-bag--empty';
-        var emptyText = document.createElement('span');
-        emptyText.className = 'clue-bag-empty';
-        emptyText.textContent = '비어 있음';
-        bag.appendChild(emptyText);
       }
       els.btnClues.appendChild(bag);
     }
-    var label = foundTitles.length > 0
+    var hasAny = foundTitles.length > 0;
+    els.btnClues.disabled = !hasAny;
+    if (hasAny) {
+      els.btnClues.removeAttribute('aria-disabled');
+      els.btnClues.classList.remove('clues-btn--empty');
+    } else {
+      els.btnClues.setAttribute('aria-disabled', 'true');
+      els.btnClues.classList.add('clues-btn--empty');
+    }
+    var label = hasAny
       ? STORY.ui.cluesButton + ', ' + foundTitles.join(', ')
       : STORY.ui.cluesButton;
     els.btnClues.setAttribute('aria-label', label);
@@ -293,18 +328,19 @@ var App = (function () {
     phase = 'cover';
     currentQuestionId = null;
     clearSceneFlash();
+    hideClueFly();
     if (els.app) {
       els.app.classList.remove('is-deciding');
     }
     bumpToken();
     Intercom.stop();
     stopAllSound();
+    resetRunData();
     Room.stop();
     menuSignals.back();
   }
 
   function applyStaticCopy() {
-    els.coverKicker.textContent = STORY.cover.kicker;
     els.coverTitle.textContent = STORY.cover.title;
     els.coverLead.textContent = STORY.cover.lead;
     els.btnStart.textContent = STORY.cover.startButton;
@@ -312,7 +348,7 @@ var App = (function () {
     els.coverFootnote.textContent = STORY.cover.footnote;
     els.webglErrorText.textContent = STORY.ui.webglError;
     els.btnErrorMenu.textContent = STORY.ui.menuButton;
-    els.btnQuit.textContent = STORY.ui.quit;
+    els.btnQuit.setAttribute('aria-label', STORY.ui.quit);
 
     els.intercomClock.textContent = STORY.intercom.clock;
     els.intercomLabel.textContent = STORY.intercom.label;
@@ -358,7 +394,11 @@ var App = (function () {
       ptBody.className = 'point-body';
       var ptTitle = document.createElement('p');
       ptTitle.className = 'point-title';
-      ptTitle.textContent = pt.title;
+      var ptMark = document.createElement('span');
+      ptMark.className = 'point-title-mark';
+      ptMark.textContent = pt.title;
+      setStyleVar(ptMark, '--hl-delay', (120 + j * 380) + 'ms');
+      ptTitle.appendChild(ptMark);
       var ptText = document.createElement('p');
       ptText.className = 'point-text';
       ptText.textContent = pt.text;
@@ -394,6 +434,12 @@ var App = (function () {
         reducedMotion = !!e.matches;
         if (reducedMotion) {
           clearSceneFlash();
+          if (endingBlackoutTimer) {
+            endingBlackoutTimer = cancelTimer(endingBlackoutTimer);
+            if (phase === 'ending') {
+              Room.setBlackout(1);
+            }
+          }
         }
       };
       if (mq.addEventListener) {
@@ -509,6 +555,12 @@ var App = (function () {
     quietGapTimer = null;
     endingTimer = null;
     endingBlackoutTimer = null;
+    coverExitTimer = null;
+    clueFlyTimer = null;
+    clueSettleTimer = null;
+    choiceSelectTimer = null;
+    dialogueUnfoldTimer = null;
+    pointsHighlightTimer = null;
   }
 
   function bumpToken(keepSfx) {
@@ -1408,7 +1460,7 @@ var App = (function () {
   }
 
   function updateSoundButton() {
-    els.btnSound.textContent = soundOn ? STORY.ui.soundOn : STORY.ui.soundOff;
+    els.btnSound.setAttribute('aria-label', soundOn ? STORY.ui.soundOn : STORY.ui.soundOff);
     els.btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
   }
 
@@ -1682,6 +1734,12 @@ var App = (function () {
     var bubble = document.createElement('div');
     bubble.className = 'sms-bubble ' + (side === 'sent' ? 'sms-bubble--sent' : 'sms-bubble--received');
     bubble.textContent = text;
+    if (side === 'sent' && !reducedMotion) {
+      bubble.classList.add('sms-bubble--enter');
+      safeTimeout(function () {
+        bubble.classList.remove('sms-bubble--enter');
+      }, 240, runToken);
+    }
     els.smsMessages.appendChild(bubble);
     updateSmsPlaceholder();
     els.smsMessages.scrollTop = els.smsMessages.scrollHeight;
@@ -1699,6 +1757,14 @@ var App = (function () {
   function sendSmsExchange(sentText, replyText, token, onDone) {
     removeSmsTyping();
     appendSmsBubble('sent', sentText);
+    if (reducedMotion) {
+      appendSmsBubble('received', replyText);
+      playSfx('message', 0.8);
+      if (onDone) {
+        onDone();
+      }
+      return;
+    }
     if (els.smsMessages) {
       var typing = document.createElement('div');
       typing.className = 'sms-bubble sms-bubble--received sms-bubble--typing';
@@ -1724,7 +1790,7 @@ var App = (function () {
       if (onDone) {
         onDone();
       }
-    }, 1400, token);
+    }, 600, token);
   }
 
   // ---- UI 유틸 ----
@@ -1752,6 +1818,18 @@ var App = (function () {
     resetPointerState();
     hideToast();
     hideTopViews();
+    choiceSelecting = false;
+    choiceSelectTimer = cancelTimer(choiceSelectTimer);
+    dialogueUnfoldTimer = cancelTimer(dialogueUnfoldTimer);
+    pointsHighlightTimer = cancelTimer(pointsHighlightTimer);
+    lastDialogueSpeaker = null;
+    if (els.dialogueBox) {
+      els.dialogueBox.classList.remove('dialogue-box--unfold');
+    }
+    if (els.pointsScreen) {
+      els.pointsScreen.classList.remove('is-highlighting');
+      els.pointsScreen.classList.remove('is-highlighted');
+    }
     if (els.app) {
       els.app.classList.remove('is-deciding');
     }
@@ -1794,6 +1872,92 @@ var App = (function () {
     return cluesFound.indexOf(id) !== -1;
   }
 
+  function hasRequiredSmsClues() {
+    var required = (STORY.sms && STORY.sms.requiredClues) || [];
+    for (var i = 0; i < required.length; i++) {
+      if (!hasClue(required[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasAllRequiredClues(selected, required) {
+    for (var i = 0; i < required.length; i++) {
+      if (selected.indexOf(required[i]) === -1) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function itemUnlocksChoice(itemId) {
+    var questions = (STORY.talk && STORY.talk.questions) || [];
+    var startIdx = smsOnHold ? Math.max(nextTalkQuestionIndex, 2) : nextTalkQuestionIndex;
+    for (var i = startIdx; i < questions.length; i++) {
+      var choices = questions[i].choices || [];
+      for (var j = 0; j < choices.length; j++) {
+        if (choices[j] && choices[j].needs === itemId) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function announceForScreenReader(text) {
+    if (!els.srAnnounce) {
+      return;
+    }
+    els.srAnnounce.textContent = text || '';
+  }
+
+  function hideClueFly() {
+    clueFlyTimer = cancelTimer(clueFlyTimer);
+    if (els.clueFly) {
+      els.clueFly.hidden = true;
+      els.clueFly.classList.remove('is-flying');
+    }
+  }
+
+  function playClueFly(id) {
+    if (reducedMotion || !els.clueFly || !els.clueFlyImg) {
+      return;
+    }
+    hideClueFly();
+    els.clueFlyImg.src = 'assets/clue_' + id + '.jpg';
+    var appRect = els.app ? els.app.getBoundingClientRect() : null;
+    var w = (appRect && appRect.width > 0) ? appRect.width : (window.innerWidth || 390);
+    var h = (appRect && appRect.height > 0) ? appRect.height : (window.innerHeight || 844);
+    var slotIdx = STORY.clueOrder.indexOf(id);
+    var flyX = 0;
+    var flyY = h * 0.42;
+    if (slotIdx !== -1 && els.btnClues && els.exploreBar && !els.exploreBar.hidden) {
+      var targetBag = els.btnClues.children[slotIdx];
+      if (targetBag && targetBag.getBoundingClientRect) {
+        var bagRect = targetBag.getBoundingClientRect();
+        if (bagRect.width > 0 && bagRect.height > 0 && appRect) {
+          flyX = (bagRect.left + bagRect.width / 2) - (appRect.left + w / 2);
+          flyY = (bagRect.top + bagRect.height / 2) - (appRect.top + h * 0.44);
+        }
+      }
+    } else if (slotIdx !== -1) {
+      var innerW = Math.min(w - 28, 520);
+      var colW = innerW / 3;
+      flyX = (slotIdx - 1) * colW;
+      flyY = h * 0.48;
+    }
+    setStyleVar(els.clueFly, '--fly-x', Math.round(flyX) + 'px');
+    setStyleVar(els.clueFly, '--fly-y', Math.round(flyY) + 'px');
+    els.clueFly.hidden = false;
+    void els.clueFly.offsetWidth;
+    els.clueFly.classList.add('is-flying');
+    clueFlyTimer = safeTimeout(function () {
+      clueFlyTimer = null;
+      hideClueFly();
+    }, 840, runToken);
+  }
+
   function addClue(id, opts) {
     if (!id || !STORY.clues[id] || hasClue(id)) {
       return false;
@@ -1802,7 +1966,9 @@ var App = (function () {
     renderClueBags();
     if (!(opts && opts.silent)) {
       flashScene();
-      showToast(STORY.ui.clueToastPrefix + STORY.clues[id].title, 2000);
+      announceForScreenReader(STORY.ui.clueToastPrefix + STORY.clues[id].title);
+      pendingClueSettleIds.push(id);
+      playClueFly(id);
     }
     return true;
   }
@@ -1824,14 +1990,44 @@ var App = (function () {
 
   // ---- 핫스팟 ----
   function updateExploreBarBounds() {
-    if (!els.exploreBar || els.exploreBar.hidden || !els.app) {
+    if (!els.app) {
       exploreBarTop = Infinity;
+      hotspotMinY = HOTSPOT_HALF_SIZE;
+      stageWidth = window.innerWidth || 0;
       return;
     }
     var appRect = els.app.getBoundingClientRect();
+    stageWidth = (appRect && appRect.width > 0) ? appRect.width : (window.innerWidth || 0);
+    var appTop = appRect ? appRect.top : 0;
+    var topBottom = 0;
+    if (els.topbar && !els.topbar.hidden && els.topbar.getBoundingClientRect) {
+      var topRect = els.topbar.getBoundingClientRect();
+      if (topRect && topRect.height > 0) {
+        topBottom = Math.max(topBottom, topRect.bottom - appTop);
+      }
+    }
+    if (els.topPanel && !els.topPanel.hidden && els.topPanel.getBoundingClientRect) {
+      var panelRect = els.topPanel.getBoundingClientRect();
+      if (panelRect && panelRect.height > 0) {
+        topBottom = Math.max(topBottom, panelRect.bottom - appTop);
+      }
+    }
+    hotspotMinY = Math.ceil(topBottom) + HOTSPOT_HALF_SIZE;
+
+    if (!els.exploreBar || els.exploreBar.hidden) {
+      exploreBarTop = Infinity;
+      return;
+    }
+    var innerRect = (els.exploreBarInner && els.exploreBarInner.getBoundingClientRect)
+      ? els.exploreBarInner.getBoundingClientRect()
+      : null;
+    if (innerRect && innerRect.height > 0) {
+      exploreBarTop = innerRect.top - appTop;
+      return;
+    }
     var barRect = els.exploreBar.getBoundingClientRect();
     if (barRect.height > 0) {
-      exploreBarTop = barRect.top - appRect.top;
+      exploreBarTop = barRect.top - appTop;
     } else {
       exploreBarTop = Infinity;
     }
@@ -1862,7 +2058,7 @@ var App = (function () {
         }
       }
     }
-    if (els.exploreBar && !els.exploreBar.hidden && els.btnClues) {
+    if (els.exploreBar && !els.exploreBar.hidden && els.btnClues && !els.btnClues.disabled) {
       focusSafe(els.btnClues);
       return;
     }
@@ -1918,14 +2114,27 @@ var App = (function () {
     }
     els.hotspots.hidden = false;
 
-    var maxHotspotY = isFinite(exploreBarTop) ? (exploreBarTop - HOTSPOT_TAG_HALF_HEIGHT) : Infinity;
+    var minHotspotY = isFinite(hotspotMinY) ? hotspotMinY : HOTSPOT_HALF_SIZE;
+    var maxHotspotY = isFinite(exploreBarTop) ? Math.floor(exploreBarTop - HOTSPOT_HALF_SIZE) : Infinity;
+    var curWidth = stageWidth > 0 ? stageWidth : (window.innerWidth || 0);
+    var minHotspotX = HOTSPOT_HALF_SIZE;
+    var maxHotspotX = curWidth >= HOTSPOT_HALF_SIZE * 2 ? Math.floor(curWidth - HOTSPOT_HALF_SIZE) : Infinity;
     var projected = [];
     for (var i = 0; i < STORY.itemOrder.length; i++) {
       var id = STORY.itemOrder[i];
       var pos = Room.screenPosition(id);
-      if (pos.visible && pos.y <= maxHotspotY) {
-        projected.push({ id: id, x: pos.x, y: pos.y, distance: pos.distance });
+      if (!pos.visible || pos.y > maxHotspotY) {
+        continue;
       }
+      var clampedX = pos.x;
+      if (isFinite(maxHotspotX)) {
+        clampedX = Math.max(minHotspotX, Math.min(maxHotspotX, clampedX));
+      }
+      var clampedY = pos.y < minHotspotY ? minHotspotY : pos.y;
+      if (clampedY > maxHotspotY) {
+        continue;
+      }
+      projected.push({ id: id, x: clampedX, y: clampedY, distance: pos.distance });
     }
     projected.sort(function (a, b) {
       return a.distance - b.distance;
@@ -1950,7 +2159,8 @@ var App = (function () {
       }
     }
 
-    var intercomReady = phase === 'explore' && allCluesFound();
+    var intercomReady = phase === 'explore' && !smsOnHold && allCluesFound();
+    var smsPhoneReady = phase === 'explore' && smsOnHold && hasClue('address');
     var activeEl = document.activeElement;
     var focusedHidden = false;
     for (var m = 0; m < STORY.itemOrder.length; m++) {
@@ -1970,6 +2180,7 @@ var App = (function () {
       var isSeen = phase === 'explore' && inspectedItems.indexOf(itemId) !== -1;
       var isAccent =
         (intercomReady && itemId === 'intercom') ||
+        (smsPhoneReady && itemId === 'phone') ||
         (phase === 'quiet' && quietExploring && quietGapHintShown && itemId === 'gap');
       btn.className = 'hotspot' + (isSeen ? ' hotspot--seen' : '') + (isAccent ? ' hotspot--accent' : '');
     }
@@ -2041,6 +2252,9 @@ var App = (function () {
 
   function showDialogueSingle(speaker, text, opts) {
     var options = opts || {};
+    var speakerKey = speaker || '';
+    var shouldUnfold = !reducedMotion && speakerKey !== lastDialogueSpeaker;
+    lastDialogueSpeaker = speakerKey;
     els.dialogue.hidden = false;
     els.dialogueBox.hidden = false;
     els.dialogue.scrollTop = 0;
@@ -2060,6 +2274,20 @@ var App = (function () {
       els.dialogueSpeaker.hidden = true;
     }
     els.dialogueText.classList.toggle('dialogue-text--recall', !!options.recall);
+    if (els.dialogueBox) {
+      dialogueUnfoldTimer = cancelTimer(dialogueUnfoldTimer);
+      els.dialogueBox.classList.remove('dialogue-box--unfold');
+      if (shouldUnfold) {
+        void els.dialogueBox.offsetWidth;
+        els.dialogueBox.classList.add('dialogue-box--unfold');
+        dialogueUnfoldTimer = safeTimeout(function () {
+          dialogueUnfoldTimer = null;
+          if (els.dialogueBox) {
+            els.dialogueBox.classList.remove('dialogue-box--unfold');
+          }
+        }, 170, runToken);
+      }
+    }
     els.dialogueNext.hidden = true;
     startTypewriter(text, function () {
       if (options.showNext && !dialogueChoicesEnabled) {
@@ -2131,6 +2359,14 @@ var App = (function () {
   }
 
   function setChoices(choices, opts) {
+    choiceSelecting = false;
+    choiceSelectTimer = cancelTimer(choiceSelectTimer);
+    var prevChildren = els.choiceList.children;
+    for (var prevIdx = 0; prevIdx < prevChildren.length; prevIdx++) {
+      if (prevChildren[prevIdx]._shakeTimer) {
+        prevChildren[prevIdx]._shakeTimer = cancelTimer(prevChildren[prevIdx]._shakeTimer);
+      }
+    }
     els.choiceList.innerHTML = '';
     if (!choices || choices.length === 0) {
       els.choiceList.hidden = true;
@@ -2141,19 +2377,64 @@ var App = (function () {
       updateTopPanelBounds();
       return;
     }
+    var animate = !(opts && opts.animate === false) && !reducedMotion;
     dialogueChoicesEnabled = true;
     els.dialogueNext.hidden = true;
     if (els.app) {
       els.app.classList.toggle('is-deciding', phase === 'talk' && choices.length >= 2);
     }
     for (var i = 0; i < choices.length; i++) {
-      (function (ch) {
+      (function (ch, idx) {
         var btn = document.createElement('button');
         btn.type = 'button';
+        if (ch.locked) {
+          btn.className = 'choice-btn choice-btn--locked' + (animate ? ' choice-btn--enter' : '');
+          btn.setAttribute('aria-disabled', 'true');
+          btn.setAttribute('aria-label', ch.lockedLabel || STORY.ui.lockedChoiceLabel);
+          if (animate) {
+            setStyleVar(btn, '--choice-delay', (idx * 60) + 'ms');
+          }
+          var redact = document.createElement('span');
+          redact.className = 'choice-redact';
+          redact.setAttribute('aria-hidden', 'true');
+          var bar1 = document.createElement('span');
+          bar1.className = 'choice-redact-bar choice-redact-bar--1';
+          var bar2 = document.createElement('span');
+          bar2.className = 'choice-redact-bar choice-redact-bar--2';
+          redact.appendChild(bar1);
+          redact.appendChild(bar2);
+          var lockIcon = document.createElement('span');
+          lockIcon.className = 'choice-lock-icon';
+          lockIcon.setAttribute('aria-hidden', 'true');
+          lockIcon.innerHTML = LOCK_SVG_HTML;
+          btn.appendChild(redact);
+          btn.appendChild(lockIcon);
+          btn.addEventListener('click', function () {
+            if (choiceSelecting || reducedMotion) {
+              return;
+            }
+            btn._shakeTimer = cancelTimer(btn._shakeTimer);
+            btn.classList.remove('choice-btn--enter');
+            btn.classList.remove('is-shaking');
+            void btn.offsetWidth;
+            btn.classList.add('is-shaking');
+            btn._shakeTimer = safeTimeout(function () {
+              btn._shakeTimer = null;
+              btn.classList.remove('choice-btn--enter');
+              btn.classList.remove('is-shaking');
+            }, 300, runToken);
+          });
+          els.choiceList.appendChild(btn);
+          return;
+        }
         btn.className = 'choice-btn' +
           (ch.primary ? ' choice-btn--primary' : '') +
           (ch.selected ? ' choice-btn--selected' : '') +
-          (ch.disabled ? ' choice-btn--disabled' : '');
+          (ch.disabled ? ' choice-btn--disabled' : '') +
+          (animate ? ' choice-btn--enter' : '');
+        if (animate) {
+          setStyleVar(btn, '--choice-delay', (idx * 60) + 'ms');
+        }
         if (ch.disabled) {
           btn.disabled = true;
         }
@@ -2175,8 +2456,22 @@ var App = (function () {
           checkSpan.setAttribute('aria-hidden', 'true');
           btn.appendChild(checkSpan);
         }
+        if (ch.reveal && !reducedMotion) {
+          var mask = document.createElement('span');
+          mask.className = 'choice-reveal-mask';
+          mask.setAttribute('aria-hidden', 'true');
+          setStyleVar(mask, '--reveal-delay', (idx * 60 + 120) + 'ms');
+          btn.appendChild(mask);
+          safeTimeout(function () {
+            if (mask.parentNode === btn && typeof btn.removeChild === 'function') {
+              btn.removeChild(mask);
+            } else {
+              mask.hidden = true;
+            }
+          }, idx * 60 + 500, runToken);
+        }
         btn.addEventListener('click', function () {
-          if (btn.disabled || performance.now() < suppressChoiceClickUntil) {
+          if (btn.disabled || choiceSelecting || performance.now() < suppressChoiceClickUntil) {
             return;
           }
           if (btn.parentNode !== els.choiceList) {
@@ -2186,19 +2481,48 @@ var App = (function () {
             els.app.classList.remove('is-deciding');
           }
           stopVoice(false);
-          if (ch.onClick) {
-            ch.onClick();
+          if (ch.immediate || reducedMotion) {
+            if (ch.onClick) {
+              ch.onClick();
+            }
+            return;
           }
+          choiceSelecting = true;
+          var selectToken = runToken;
+          var siblings = els.choiceList.children;
+          for (var s = 0; s < siblings.length; s++) {
+            var sib = siblings[s];
+            if (sib._shakeTimer) {
+              sib._shakeTimer = cancelTimer(sib._shakeTimer);
+            }
+            sib.classList.remove('choice-btn--enter');
+            sib.classList.remove('is-shaking');
+            if (sib === btn) {
+              sib.classList.add('choice-btn--picked');
+            } else {
+              sib.classList.add('choice-btn--dismiss');
+            }
+          }
+          choiceSelectTimer = safeTimeout(function () {
+            choiceSelectTimer = null;
+            choiceSelecting = false;
+            if (selectToken !== runToken) {
+              return;
+            }
+            if (ch.onClick) {
+              ch.onClick();
+            }
+          }, 180, selectToken);
         });
         els.choiceList.appendChild(btn);
-      })(choices[i]);
+      })(choices[i], i);
     }
     els.choiceList.hidden = false;
     updateTopPanelBounds();
     if (!(opts && opts.skipAutoFocus) && canMoveDialogueFocus()) {
       for (var j = 0; j < els.choiceList.children.length; j++) {
         var child = els.choiceList.children[j];
-        if (!child.disabled) {
+        if (!child.disabled && child.getAttribute('aria-disabled') !== 'true') {
           focusSafe(child);
           break;
         }
@@ -2237,6 +2561,9 @@ var App = (function () {
   }
 
   function openClueDrawer() {
+    if (cluesFound.length === 0) {
+      return;
+    }
     if (pointerState.active) {
       suppressHotspotClickUntil = performance.now() + 350;
     }
@@ -2318,7 +2645,7 @@ var App = (function () {
     }
     els.clueDrawer.hidden = true;
     setDrawerBackgroundInert(false);
-    if (els.exploreBar && !els.exploreBar.hidden && els.btnClues) {
+    if (els.exploreBar && !els.exploreBar.hidden && els.btnClues && !els.btnClues.disabled) {
       focusSafe(els.btnClues);
     } else if (els.topbar && !els.topbar.hidden && els.btnSound) {
       focusSafe(els.btnSound);
@@ -2330,7 +2657,18 @@ var App = (function () {
     cluesFound = [];
     actionsFound = [];
     inspectedItems = [];
+    unlockedChoiceItems = [];
+    revealedNeedsChoices = [];
+    pendingClueSettleIds = [];
+    smsOnHold = false;
+    coverStarting = false;
+    if (els.coverLabel) {
+      els.coverLabel.classList.remove('is-leaving');
+    }
+    hideClueFly();
+    announceForScreenReader('');
     currentQuestionId = null;
+    nextTalkQuestionIndex = 0;
     hasDragged = false;
     intercomOpenedOnce = false;
     gapInspected = false;
@@ -2341,6 +2679,7 @@ var App = (function () {
     endingIndex = 0;
     endingWaitingClick = false;
     suppressEndingClickUntil = 0;
+    lastDialogueSpeaker = null;
     dialogueQueue = [];
     dialogueOnFinish = null;
     dialogueChoicesEnabled = false;
@@ -2348,6 +2687,9 @@ var App = (function () {
     clearSmsDom();
     menuSignals.reset();
     renderClueBags();
+    if (els.clueDrawerList) {
+      els.clueDrawerList.innerHTML = '';
+    }
     stopTypewriter();
     hideToast();
   }
@@ -2369,6 +2711,24 @@ var App = (function () {
     Room.setShadow('none');
     Room.setScreen(null, 0);
     Room.setIdleSway(true);
+  }
+
+  function onStartClick() {
+    if (phase !== 'cover' || coverStarting) {
+      return;
+    }
+    coverStarting = true;
+    startedOnce = true;
+    ensureAudioContext(true);
+    if (reducedMotion || !els.coverLabel) {
+      startGame();
+      return;
+    }
+    els.coverLabel.classList.add('is-leaving');
+    coverExitTimer = safeTimeout(function () {
+      coverExitTimer = null;
+      startGame();
+    }, 280, runToken);
   }
 
   function startGame() {
@@ -2432,19 +2792,22 @@ var App = (function () {
     var prevText = els.exploreHint.textContent;
     var nextText = prevText;
     if (phase === 'explore') {
-      if (allCluesFound()) {
+      if (smsOnHold) {
+        nextText = hasClue('address') ? STORY.ui.hintSmsReturn : STORY.ui.hintSmsHold;
+      } else if (allCluesFound()) {
         nextText = STORY.ui.hintReady;
       } else if (hasDragged) {
-        nextText = STORY.ui.hintSearch;
+        nextText = '';
       } else {
         nextText = STORY.ui.hintDrag;
       }
     } else if (phase === 'quiet' && quietExploring) {
       nextText = quietGapHintShown ? STORY.ui.hintQuietGap : STORY.ui.hintQuiet;
     }
-    if (nextText !== prevText) {
+    if (nextText !== prevText || els.exploreHint.hidden !== !nextText) {
       els.exploreHint.textContent = nextText;
-      if (typeof ResizeObserver === 'undefined' && els.exploreBar && !els.exploreBar.hidden) {
+      els.exploreHint.hidden = !nextText;
+      if (els.exploreBar && !els.exploreBar.hidden) {
         updateExploreBarBounds();
       }
     }
@@ -2458,6 +2821,29 @@ var App = (function () {
     els.topbar.hidden = false;
     els.exploreBar.hidden = false;
     renderClueBags();
+    if (pendingClueSettleIds.length > 0) {
+      var settleIds = pendingClueSettleIds.slice();
+      pendingClueSettleIds = [];
+      if (!reducedMotion && els.btnClues) {
+        var settledEls = [];
+        for (var si = 0; si < els.btnClues.children.length; si++) {
+          var bagEl = els.btnClues.children[si];
+          if (bagEl && bagEl.dataset && settleIds.indexOf(bagEl.dataset.clueId) !== -1) {
+            bagEl.classList.add('clue-bag--settle');
+            settledEls.push(bagEl);
+          }
+        }
+        if (settledEls.length > 0) {
+          clueSettleTimer = cancelTimer(clueSettleTimer);
+          clueSettleTimer = safeTimeout(function () {
+            clueSettleTimer = null;
+            for (var sj = 0; sj < settledEls.length; sj++) {
+              settledEls[sj].classList.remove('clue-bag--settle');
+            }
+          }, 380, runToken);
+        }
+      }
+    }
     updateExploreHint();
     updateExploreBarBounds();
     Room.unfocus(true);
@@ -2482,18 +2868,23 @@ var App = (function () {
       showNext: false,
       lockAdvance: true
     });
+    if (smsOnHold) {
+      setChoices([
+        {
+          label: item.choices.more,
+          primary: true,
+          onClick: function () {
+            enterExplore();
+          }
+        }
+      ]);
+      return;
+    }
     setChoices([
       {
         label: item.choices.talk,
         primary: true,
         onClick: function () {
-          for (var i = 0; i < STORY.clueOrder.length; i++) {
-            var cid = STORY.clueOrder[i];
-            if (!hasClue(cid)) {
-              cluesFound.push(cid);
-            }
-          }
-          renderClueBags();
           startTalkSequence();
         }
       },
@@ -2511,11 +2902,19 @@ var App = (function () {
     if (!item) {
       return;
     }
+    if (id === 'phone' && smsOnHold) {
+      resumeSmsCombine();
+      return;
+    }
     phase = 'inspect';
     hideAllScreens();
     setStageClass('inspect');
     els.topbar.hidden = false;
     markInspected(id);
+    if (itemUnlocksChoice(id) && unlockedChoiceItems.indexOf(id) === -1) {
+      unlockedChoiceItems.push(id);
+      showToast(STORY.ui.newChoiceToast, 2200);
+    }
     Room.focus(id === 'intercom' ? 'talk' : id);
 
     if (id === 'gap') {
@@ -2550,6 +2949,8 @@ var App = (function () {
   // ---- 2. 인터폰 대화 ----
   function startTalkSequence() {
     var token = bumpToken();
+    hideClueFly();
+    pendingClueSettleIds = [];
     phase = 'talk';
     currentQuestionId = null;
     gameOverState = null;
@@ -2582,6 +2983,7 @@ var App = (function () {
     if (token !== runToken) {
       return;
     }
+    nextTalkQuestionIndex = Math.max(nextTalkQuestionIndex, index + 1);
     if (index === 0) {
       enterMismatch(token);
     } else if (index === 1) {
@@ -2604,6 +3006,7 @@ var App = (function () {
     }
     phase = 'talk';
     currentQuestionId = q.id;
+    nextTalkQuestionIndex = Math.max(nextTalkQuestionIndex, index);
     hideAllScreens();
     setStageClass('talk');
     els.topbar.hidden = false;
@@ -2621,8 +3024,20 @@ var App = (function () {
       });
       var answered = false;
       setChoices(q.choices.map(function (c) {
+        if (c.needs && inspectedItems.indexOf(c.needs) === -1) {
+          return {
+            locked: true,
+            lockedLabel: STORY.ui.lockedChoiceLabel
+          };
+        }
+        var shouldReveal = false;
+        if (c.needs && revealedNeedsChoices.indexOf(c.needs) === -1) {
+          revealedNeedsChoices.push(c.needs);
+          shouldReveal = true;
+        }
         return {
           label: c.label,
+          reveal: shouldReveal,
           onClick: function () {
             if (answered || token !== runToken) {
               return;
@@ -2728,22 +3143,30 @@ var App = (function () {
 
     var mm = STORY.mismatch;
     var disabledIds = {};
+    var hasAnimatedList = false;
     var renderMismatch = function (messageText) {
       showDialogueSingle('', messageText || mm.prompt, {
         showNext: false,
         lockAdvance: true
       });
       var opts = mm.options.map(function (cid) {
+        if (!hasClue(cid)) {
+          return {
+            locked: true,
+            lockedLabel: STORY.ui.lockedClueLabel
+          };
+        }
         var clue = STORY.clues[cid];
+        var ans = mm.answers[cid];
         return {
           label: clue ? clue.title : cid,
           sub: clue ? clue.summary : '',
           disabled: !!disabledIds[cid],
+          immediate: !(ans && ans.ok),
           onClick: function () {
             if (token !== runToken || disabledIds[cid]) {
               return;
             }
-            var ans = mm.answers[cid];
             if (!ans) {
               return;
             }
@@ -2762,7 +3185,8 @@ var App = (function () {
           }
         };
       });
-      setChoices(opts);
+      setChoices(opts, { animate: !hasAnimatedList });
+      hasAnimatedList = true;
     };
     renderMismatch(mm.prompt);
   }
@@ -2790,10 +3214,27 @@ var App = (function () {
     });
   }
 
+  function resumeSmsCombine() {
+    smsOnHold = false;
+    var token = bumpToken();
+    hideClueFly();
+    pendingClueSettleIds = [];
+    phase = 'sms';
+    currentQuestionId = null;
+    hideAllScreens();
+    setStageClass('sms');
+    els.topbar.hidden = false;
+    Room.focus('talk');
+    showSmsView();
+    showSmsCombinePrompt(token);
+  }
+
   function showSmsCombinePrompt(token) {
     var sms = STORY.sms;
     var selected = [];
     var req = sms.requiredClues;
+    var hasAnimatedList = false;
+    var canLookAround = !hasRequiredSmsClues();
     var renderCombine = function (messageText, focusId) {
       var prevScrollTop = focusId ? els.dialogue.scrollTop : 0;
       showDialogueSingle('', messageText || sms.prompt, {
@@ -2802,13 +3243,24 @@ var App = (function () {
         skipAutoFocus: !!focusId
       });
       var opts = sms.options.map(function (cid) {
+        if (!hasClue(cid)) {
+          return {
+            locked: true,
+            lockedLabel: STORY.ui.lockedClueLabel
+          };
+        }
         var clue = STORY.clues[cid];
         var isSel = selected.indexOf(cid) !== -1;
+        var wouldComplete = false;
+        if (req.indexOf(cid) !== -1 && !isSel) {
+          wouldComplete = hasAllRequiredClues(selected.concat([cid]), req);
+        }
         return {
           label: clue ? clue.title : cid,
           sub: clue ? clue.summary : '',
           selected: isSel,
           pressed: isSel,
+          immediate: !wouldComplete,
           onClick: function () {
             if (token !== runToken) {
               return;
@@ -2823,10 +3275,8 @@ var App = (function () {
             } else {
               selected.splice(idx, 1);
             }
-            var allSelected = req.every(function (rId) {
-              return selected.indexOf(rId) !== -1;
-            });
-            if (allSelected) {
+            if (hasAllRequiredClues(selected, req)) {
+              smsOnHold = false;
               setChoices([]);
               els.dialogue.hidden = true;
               sendSmsExchange(sms.first, sms.firstReply, token, function () {
@@ -2846,7 +3296,20 @@ var App = (function () {
           }
         };
       });
-      setChoices(opts, { skipAutoFocus: !!focusId });
+      if (canLookAround) {
+        opts.push({
+          label: sms.lookAroundButton,
+          onClick: function () {
+            if (token !== runToken) {
+              return;
+            }
+            smsOnHold = true;
+            enterExplore();
+          }
+        });
+      }
+      setChoices(opts, { animate: !hasAnimatedList, skipAutoFocus: !!focusId });
+      hasAnimatedList = true;
       if (focusId) {
         var isWrong = req.indexOf(focusId) === -1;
         if (!isWrong) {
@@ -3155,19 +3618,24 @@ var App = (function () {
     els.endingScreen.hidden = false;
     focusSafe(els.endingScreen);
 
-    var blackout = 0;
-    var stepBlackout = function () {
-      endingBlackoutTimer = null;
-      if (token !== runToken || phase !== 'ending') {
-        return;
-      }
-      blackout = Math.min(1, blackout + 0.04);
-      Room.setBlackout(blackout);
-      if (blackout < 1) {
-        endingBlackoutTimer = safeTimeout(stepBlackout, 60, token);
-      }
-    };
-    endingBlackoutTimer = safeTimeout(stepBlackout, 60, token);
+    if (reducedMotion) {
+      endingBlackoutTimer = cancelTimer(endingBlackoutTimer);
+      Room.setBlackout(1);
+    } else {
+      var blackout = 0;
+      var stepBlackout = function () {
+        endingBlackoutTimer = null;
+        if (token !== runToken || phase !== 'ending') {
+          return;
+        }
+        blackout = Math.min(1, blackout + 0.04);
+        Room.setBlackout(blackout);
+        if (blackout < 1) {
+          endingBlackoutTimer = safeTimeout(stepBlackout, 60, token);
+        }
+      };
+      endingBlackoutTimer = safeTimeout(stepBlackout, 60, token);
+    }
 
     showEndingLine(token);
   }
@@ -3229,7 +3697,7 @@ var App = (function () {
   }
 
   function enterPoints() {
-    bumpToken();
+    var token = bumpToken();
     phase = 'points';
     currentQuestionId = null;
     hideAllScreens();
@@ -3237,6 +3705,20 @@ var App = (function () {
     els.topbar.hidden = false;
     els.pointsScreen.hidden = false;
     els.pointsScreen.scrollTop = 0;
+    if (reducedMotion) {
+      els.pointsScreen.classList.add('is-highlighted');
+    } else {
+      void els.pointsScreen.offsetWidth;
+      els.pointsScreen.classList.add('is-highlighting');
+      pointsHighlightTimer = safeTimeout(function () {
+        pointsHighlightTimer = null;
+        if (token !== runToken || phase !== 'points') {
+          return;
+        }
+        els.pointsScreen.classList.remove('is-highlighting');
+        els.pointsScreen.classList.add('is-highlighted');
+      }, STORY.keyPoints.points.length * 380 + 160, token);
+    }
     Room.setBlackout(1);
     focusSafe(els.pointsTitle);
   }
@@ -3259,7 +3741,7 @@ var App = (function () {
 
   // ---- 포인터 & 키보드 조작 ----
   function bindControls() {
-    els.btnStart.addEventListener('click', startGame);
+    els.btnStart.addEventListener('click', onStartClick);
     els.btnSound.addEventListener('click', toggleSound);
     els.btnQuit.addEventListener('click', enterCover);
     els.btnClues.addEventListener('click', openClueDrawer);
@@ -3537,6 +4019,7 @@ var App = (function () {
       var safeAreaObserver = new ResizeObserver(function () {
         if (isExploringPhase() && els.exploreBar && !els.exploreBar.hidden) {
           updateExploreBarBounds();
+          updateHotspots();
         }
         if (els.topPanel && !els.topPanel.hidden) {
           updateTopPanelBounds();
@@ -3545,8 +4028,14 @@ var App = (function () {
       if (els.exploreBar) {
         safeAreaObserver.observe(els.exploreBar);
       }
+      if (els.exploreBarInner) {
+        safeAreaObserver.observe(els.exploreBarInner);
+      }
       if (els.dialogue) {
         safeAreaObserver.observe(els.dialogue);
+      }
+      if (els.dialogueBox) {
+        safeAreaObserver.observe(els.dialogueBox);
       }
       if (els.intercomCaption) {
         safeAreaObserver.observe(els.intercomCaption);

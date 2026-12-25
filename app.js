@@ -33,6 +33,16 @@
       pos: "50% 38%"
     },
     {
+      id: "store24",
+      situation: "숨겨 달라는 손님 뒤로 남자가 들어와요",
+      title: "봉투 필요하세요?",
+      image: "store24/cover.jpg",
+      src: "store24/index.html",
+      tab: "편의점",
+      color: "#b9a06a",
+      pos: "50% 45%"
+    },
+    {
       id: "fourth",
       title: "네 번째 집",
       dummy: true
@@ -90,6 +100,12 @@
       ability: "문을 열지 않고 신고하기",
       prompt: "저녁에 누가 관리실에서 왔다며 물이 샌다고 문을 열어 달래요. 뭐라고 할까요?",
       answer: "문은 안 열어요. 관리실에 먼저 물어볼게요."
+    },
+    {
+      story: "store24",
+      ability: "누가 맞는지 몰라도 돕기",
+      prompt: "카페에서 일하는데 한 사람이 화장실에 숨었어요. 가족이라는 사람이 와서 봤냐고 물어요.",
+      answer: "봤다고도 못 봤다고도 하지 않고, 확인은 112에 맡겨요."
     }
   ];
 
@@ -116,11 +132,12 @@
   const recallBodyEl = document.getElementById("recall-body");
 
   const TAB_LAYOUT = [
-    { left: "0%", width: "16%" },
-    { left: "16%", width: "16%" },
-    { left: "32%", width: "16%" },
-    { left: "48%", width: "23%" },
-    { left: "71%", width: "29%" }
+    { left: "0%", width: "15%" },
+    { left: "15%", width: "16%" },
+    { left: "31%", width: "13%" },
+    { left: "44%", width: "16%" },
+    { left: "60%", width: "18%" },
+    { left: "78%", width: "22%" }
   ];
   const STACK_STEP_PX = 4;
 

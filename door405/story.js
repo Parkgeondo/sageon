@@ -1,6 +1,5 @@
 var STORY = {
   cover: {
-    kicker: '사건백과',
     title: '문 앞에 두고 가세요',
     lead: '새벽에 초인종이 울렸습니다. 화면을 끌어 둘러보고, 눈에 띄는 것을 눌러 살펴보세요.',
     startButton: '들어가기',
@@ -21,6 +20,11 @@ var STORY = {
     hintDrag: '화면을 끌어 둘러보세요.',
     hintSearch: '열어도 되는 문인지 살펴보세요.',
     hintReady: '인터폰으로 대답할 수 있어요.',
+    hintSmsHold: '주소가 적힌 것을 찾아보세요.',
+    hintSmsReturn: '휴대폰을 눌러 이어 보내세요.',
+    newChoiceToast: '할 말이 하나 늘었어요.',
+    lockedChoiceLabel: '잠긴 말, 아직 살펴보지 않은 것이 있어요',
+    lockedClueLabel: '잠긴 단서, 아직 찾지 못했어요',
     hintQuiet: '정말 갔는지 살펴보세요.',
     hintQuietGap: '문 아래 틈을 살펴보세요.',
     quietOtherItem: '지금은 문밖의 소리를 들어요.',
@@ -152,7 +156,7 @@ var STORY = {
         audio: 'assets/n2.mp3',
         text: '이건 직접 받으셔야 돼요.',
         choices: [
-          { label: '그래도 앞에 두고 가세요.' },
+          { label: '관리실에 맡겨 주세요.', needs: 'notice' },
           { label: '(대답하지 않는다)', reaction: { sfx: 'doorbell', lines: ['초인종이 한 번 더 울립니다.', '대답하지 않아도 됩니다.'] } },
           {
             label: '잠깐만요, 열게요.',
@@ -180,7 +184,7 @@ var STORY = {
         audio: 'assets/n4.mp3',
         text: '저 바빠요. 조금만 열어 주세요, 빨리요.',
         choices: [
-          { label: '택배 회사에 물어보고 열게요.', reaction: { lines: ['두드리는 소리가 뚝 멎습니다.'] } },
+          { label: '택배 회사에 물어보고 열게요.', needs: 'phone', reaction: { lines: ['두드리는 소리가 뚝 멎습니다.'] } },
           { label: '(대답하지 않는다)', reaction: { sfx: 'knockFast', lines: ['두드리는 소리가 이어지다 멎습니다.'] } },
           {
             label: '고리 걸고 조금만 열게요.',
@@ -209,6 +213,7 @@ var STORY = {
     options: ['nobox', 'noparcel', 'address', 'man'],
     requiredClues: ['address', 'man'],
     wrongMessage: '이건 나중에 알려도 돼요. 어디인지, 무슨 일인지부터 보내요.',
+    lookAroundButton: '문은 잠근 채 둘러보기',
     first: '은하빌 405호예요. 모르는 남자가 문을 열라고 하면서 안 가요. 들릴까 봐 문자로 보내요.',
     firstReply: '경찰이 가고 있습니다. 문을 열지 말고 기다려 주세요.',
     second: '간 척하고 아직 문 앞에 있어요.',

@@ -1,6 +1,5 @@
 var STORY = {
   cover: {
-    kicker: '사건백과',
     title: '나 도서관 맞은편이야',
     lead: '막차가 끊긴 정류장입니다. 화면을 끌어 둘러보고, 눈에 띄는 것을 눌러 살펴보세요.',
     startButton: '들어가기',
@@ -19,6 +18,11 @@ var STORY = {
     hintDrag: '화면을 끌어 둘러보세요.',
     hintSearch: '신고할 말을 찾아보세요.',
     hintPhoneReady: '휴대폰으로 신고할 수 있어요.',
+    hintCallHold: '전화는 켜 두었어요. 단서를 더 찾아보세요.',
+    hintCallReturn: '휴대폰을 눌러 이어 말하세요.',
+    newChoiceToast: '할 말이 하나 늘었어요.',
+    lockedChoiceLabel: '잠긴 말, 아직 살펴보지 않은 것이 있어요',
+    lockedClueLabel: '잠긴 단서, 아직 찾지 못했어요',
     hintWaitRoad: '경찰이 오고 있어요. 도로를 살펴보세요.',
     hintWaitPolice: '차가 멈췄습니다. 경찰을 살펴보세요.',
     waitOtherItem: '지금은 기다려요. 경찰이 오고 있습니다.',
@@ -142,7 +146,8 @@ var STORY = {
       prompt: '단서 두 개를 골라 말을 만드세요.',
       requiredClues: ['place', 'look'],
       wrongClueId: 'listener',
-      wrongMessage: '이건 말하지 말고 기억해 두세요. 그 사람이 듣고 있어요.'
+      wrongMessage: '이건 말하지 말고 기억해 두세요. 그 사람이 듣고 있어요.',
+      lookAroundButton: '전화를 켜 둔 채 둘러보기'
     },
     firstLine: {
       speaker: '나',
@@ -167,7 +172,7 @@ var STORY = {
         text: '친구처럼 대답하셔도 돼요. 지금 위험하신가요?',
         choices: [
           { label: '응.' },
-          { label: '응, 좀 그래.' },
+          { label: '응, 지나가는 차도 없어.', needs: 'road' },
           {
             label: '저 좀 도와주세요.',
             reaction: {
@@ -189,7 +194,7 @@ var STORY = {
         text: '옆에 있는 사람 때문인가요?',
         choices: [
           { label: '응, 맞아.' },
-          { label: '응, 아직 그대로야.' },
+          { label: '응, 버스도 끊겼어.', needs: 'board' },
           {
             label: '아니야, 끊을게.',
             reaction: {
@@ -209,7 +214,7 @@ var STORY = {
         text: '이제 그만 끊지?',
         choices: [
           { label: '친구가 거의 다 왔대.' },
-          { label: '잠깐만, 길 좀 알려주고.' },
+          { label: '잠깐만, 길 좀 알려주고.', needs: 'map' },
           {
             label: '경찰에 전화했어.',
             reaction: {

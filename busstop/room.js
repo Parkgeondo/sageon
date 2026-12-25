@@ -99,6 +99,7 @@ var Room = (function () {
   var shelterSpotLight = null;
   var ceilingFillLight = null;
   var ceilingLampMat = null;
+  var roofUnderMat = null;
   var shelterFlicker = null;
   var callSafeArea = null;
   var callEvalCam = null;
@@ -865,6 +866,83 @@ var Room = (function () {
     roof.receiveShadow = true;
     scene.add(roof);
 
+    // 지붕 아랫면 판 (형광등 주변은 청회색, 가장자리는 어두운 남회색 + 골판 이음선)
+    var roofCanvas = document.createElement('canvas');
+    roofCanvas.width = 512;
+    roofCanvas.height = 512;
+    var rctx = roofCanvas.getContext('2d');
+    rctx.fillStyle = '#161b22';
+    rctx.fillRect(0, 0, 512, 512);
+
+    var lampX = ((-0.2 / 4.30) + 0.5) * 512;
+    var lampY = (0.5 - ((0.35 - 0.24) / 2.64)) * 512;
+    var roofGrad = rctx.createRadialGradient(lampX, lampY, 18, lampX, lampY, 330);
+    roofGrad.addColorStop(0.0, '#38414b');
+    roofGrad.addColorStop(0.35, '#313943');
+    roofGrad.addColorStop(0.70, '#212830');
+    roofGrad.addColorStop(1.0, '#161b22');
+    rctx.fillStyle = roofGrad;
+    rctx.fillRect(0, 0, 512, 512);
+
+    var glowOffsets = [-65, 65];
+    for (var gi = 0; gi < glowOffsets.length; gi++) {
+      var gx = lampX + glowOffsets[gi];
+      var subGrad = rctx.createRadialGradient(gx, lampY, 8, gx, lampY, 150);
+      subGrad.addColorStop(0.0, 'rgba(56, 65, 75, 0.35)');
+      subGrad.addColorStop(1.0, 'rgba(56, 65, 75, 0)');
+      rctx.fillStyle = subGrad;
+      rctx.fillRect(0, 0, 512, 512);
+    }
+
+    for (var s = 1; s <= 7; s++) {
+      var sx = Math.round((512 * s) / 8);
+      rctx.strokeStyle = 'rgba(10, 14, 20, 0.48)';
+      rctx.lineWidth = 2;
+      rctx.beginPath();
+      rctx.moveTo(sx, 0);
+      rctx.lineTo(sx, 512);
+      rctx.stroke();
+
+      rctx.strokeStyle = 'rgba(155, 175, 198, 0.12)';
+      rctx.lineWidth = 1;
+      rctx.beginPath();
+      rctx.moveTo(sx + 2, 0);
+      rctx.lineTo(sx + 2, 512);
+      rctx.stroke();
+    }
+
+    var roofUnderTex = registerTex(roofCanvas, 1, 1, true);
+    roofUnderMat = trackMat(new THREE.MeshBasicMaterial({
+      map: roofUnderTex,
+      color: 0xffffff,
+      fog: false
+    }));
+    var roofUnder = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.30, 2.64)), roofUnderMat);
+    roofUnder.rotation.x = Math.PI / 2;
+    roofUnder.position.set(0.0, 2.435, 0.24);
+    scene.add(roofUnder);
+
+    // 지붕 앞 가장자리 및 양옆 금속 틀
+    var roofTrimMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x545d66,
+      roughness: 0.46,
+      metalness: 0.22,
+      emissive: 0x31363e,
+      emissiveIntensity: 0.6
+    }));
+    var frontTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.37, 0.09, 0.05)), roofTrimMat);
+    frontTrim.position.set(0.0, 2.46, -1.08);
+    scene.add(frontTrim);
+
+    var sideTrimGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.09, 2.635));
+    var leftTrim = new THREE.Mesh(sideTrimGeo, roofTrimMat);
+    leftTrim.position.set(-2.16, 2.46, 0.2625);
+    scene.add(leftTrim);
+
+    var rightTrim = new THREE.Mesh(sideTrimGeo, roofTrimMat);
+    rightTrim.position.set(2.16, 2.46, 0.2625);
+    scene.add(rightTrim);
+
     // 천장 은은한 형광등 바
     var tubeBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 0.04, 0.14)), mats.ceilingLamp);
     tubeBar.position.set(-0.2, 2.41, 0.35);
@@ -1523,17 +1601,25 @@ var Room = (function () {
     }
   }
 
-  function resetShelterLight() {
-    shelterFlicker = null;
+  function applyShelterLight(flFactor) {
+    var lampScale = 0.45 + 0.55 * flFactor;
     if (shelterSpotLight) {
-      shelterSpotLight.intensity = SHELTER_SPOT_BASE;
+      shelterSpotLight.intensity = SHELTER_SPOT_BASE * flFactor;
     }
     if (ceilingFillLight) {
-      ceilingFillLight.intensity = CEILING_FILL_BASE;
+      ceilingFillLight.intensity = CEILING_FILL_BASE * flFactor;
     }
     if (ceilingLampMat) {
-      ceilingLampMat.color.setHex(CEILING_LAMP_HEX);
+      ceilingLampMat.color.setHex(CEILING_LAMP_HEX).multiplyScalar(lampScale);
     }
+    if (roofUnderMat) {
+      roofUnderMat.color.setHex(0xffffff).multiplyScalar(lampScale);
+    }
+  }
+
+  function resetShelterLight() {
+    shelterFlicker = null;
+    applyShelterLight(1);
     if (flickerOverlayEl) {
       flickerOverlayEl.style.opacity = '0';
     }
@@ -2724,15 +2810,7 @@ var Room = (function () {
         flDim = Math.sin(((flT - 0.45) / 0.55) * Math.PI);
       }
       var flFactor = 1 - 0.65 * flDim;
-      if (shelterSpotLight) {
-        shelterSpotLight.intensity = SHELTER_SPOT_BASE * flFactor;
-      }
-      if (ceilingFillLight) {
-        ceilingFillLight.intensity = CEILING_FILL_BASE * flFactor;
-      }
-      if (ceilingLampMat) {
-        ceilingLampMat.color.setHex(CEILING_LAMP_HEX).multiplyScalar(0.45 + 0.55 * flFactor);
-      }
+      applyShelterLight(flFactor);
       if (flickerOverlayEl) {
         var maxOverlay = reducedMotion ? 0.35 : 0.5;
         flickerOverlayEl.style.opacity = String(clamp(flDim * maxOverlay, 0, maxOverlay));

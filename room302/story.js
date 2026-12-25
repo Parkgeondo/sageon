@@ -1,6 +1,5 @@
 var STORY = {
   cover: {
-    kicker: '사건백과',
     title: '피자 라지 한 판',
     lead: '302호 안으로 들어갑니다. 화면을 끌어 둘러보고, 물건을 눌러 살펴보세요.',
     startButton: '들어가기',
@@ -19,6 +18,11 @@ var STORY = {
     hintDrag: '화면을 끌어 둘러보세요.',
     hintSearch: '신고할 말을 찾아보세요.',
     hintPhoneReady: '휴대폰으로 신고할 수 있어요.',
+    hintCallHold: '전화는 켜 두었어요. 단서를 더 찾아보세요.',
+    hintCallReturn: '휴대폰을 눌러 이어 말하세요.',
+    newChoiceToast: '할 말이 하나 늘었어요.',
+    lockedChoiceLabel: '잠긴 말, 아직 살펴보지 않은 것이 있어요',
+    lockedClueLabel: '잠긴 단서, 아직 찾지 못했어요',
     hintWaitWindow: '경찰이 오고 있어요. 창밖을 살펴보세요.',
     hintWaitDoor: '문을 두드리는 소리가 났습니다. 현관문을 살펴보세요.',
     waitOtherItem: '지금은 기다려요. 경찰이 오고 있습니다.',
@@ -152,7 +156,8 @@ var STORY = {
       prompt: '단서 두 개를 골라 말을 만드세요.',
       requiredClues: ['address', 'pizza'],
       wrongClueId: 'listener',
-      wrongMessage: '이건 말하지 말고 기억해 두세요. 그 사람이 듣고 있어요.'
+      wrongMessage: '이건 말하지 말고 기억해 두세요. 그 사람이 듣고 있어요.',
+      lookAroundButton: '전화를 켜 둔 채 둘러보기'
     },
     firstOrder: {
       speaker: '나',
@@ -176,8 +181,8 @@ var STORY = {
         audio: 'assets/p2.mp3',
         text: '네, 피자집입니다. 지금 옆에 그 사람이 있나요?',
         choices: [
-          { label: '네, 라지로요.' },
           { label: '네.' },
+          { label: '네, 두 명이서 먹을 거예요.', needs: 'shoes' },
           {
             label: '저 좀 도와주세요.',
             reaction: {
@@ -199,7 +204,7 @@ var STORY = {
         text: '행복빌라 302호 맞으시죠?',
         choices: [
           { label: '네, 302호 맞아요.' },
-          { label: '네, 빨리 갖다주세요.' },
+          { label: '네, 문 닫기 전에 빨리요.', needs: 'clock' },
           {
             label: '아니에요, 됐어요.',
             reaction: {
@@ -219,7 +224,7 @@ var STORY = {
         text: '누구한테 전화하는데?',
         choices: [
           { label: '피자 시켰어.' },
-          { label: '배고파서 주문했어.' },
+          { label: '커피만 마셨더니 배고파서.', needs: 'mug' },
           {
             label: '경찰에 전화했어.',
             reaction: {

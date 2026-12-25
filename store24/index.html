@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>봉투 필요하세요?</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="stage stage--cover">
+    <div class="viewport-wrap" id="viewport-wrap">
+      <canvas id="room-canvas" class="room-canvas" aria-label="새벽 편의점 3D 화면"></canvas>
+      <div id="flicker-overlay" class="flicker-overlay" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
+      <div id="tension-vignette" class="tension-vignette" aria-hidden="true"></div>
+      <div id="hotspots" class="hotspots" aria-label="조사할 수 있는 물건"></div>
+    </div>
+    <div id="cctv-overlay" class="cctv-overlay" hidden>
+      <div class="cctv-frame">
+        <img id="cctv-img" class="cctv-img" alt="">
+        <div class="cctv-vignette" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div id="scene-flash" class="scene-flash" aria-hidden="true"></div>
+
+    <div id="webgl-error" class="overlay-error" hidden>
+      <p id="webgl-error-text">이 기기에서는 3D 화면을 열 수 없어요.</p>
+      <button id="btn-error-menu" class="btn btn-secondary error-menu" type="button" hidden>다른 상황 보기</button>
+    </div>
+
+    <header id="topbar" class="topbar" hidden>
+      <button id="btn-sound" class="topbar-btn topbar-icon-btn" type="button" aria-label="소리 켜짐" aria-pressed="true">
+        <svg id="icon-sound-on" class="topbar-icon topbar-icon--sound-on" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M19 5a10 10 0 0 1 0 14"></path>
+        </svg>
+        <svg id="icon-sound-off" class="topbar-icon topbar-icon--sound-off" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="22" y1="9" x2="16" y2="15"></line>
+          <line x1="16" y1="9" x2="22" y2="15"></line>
+        </svg>
+      </button>
+      <div id="call-status" class="call-status" hidden>
+        <span id="call-status-label" class="call-status-label">112 통화 중</span>
+        <span id="call-timer" class="call-timer" aria-hidden="true">0:00</span>
+        <span id="call-wave" class="call-wave" aria-hidden="true">
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+          <span class="call-wave-bar"></span>
+        </span>
+      </div>
+      <button id="btn-quit" class="topbar-btn topbar-icon-btn" type="button" aria-label="그만하기">
+        <svg class="topbar-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </header>
+
+    <div id="clue-fly" class="clue-fly" aria-hidden="true" hidden>
+      <img id="clue-fly-img" class="clue-fly-img" alt="">
+    </div>
+    <div id="sr-announce" class="sr-only" role="status" aria-live="polite"></div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <section id="cover" class="cover-screen" aria-labelledby="cover-title">
+      <div id="cover-label" class="cover-label">
+        <div class="cover-inner">
+          <h1 id="cover-title" class="cover-title">봉투 필요하세요?</h1>
+          <p id="cover-lead" class="cover-lead">새벽의 편의점, 나는 혼자 일하는 점원입니다. 누구 말이 맞을까요?</p>
+          <div class="cover-actions">
+            <button id="btn-start" class="btn btn-primary cover-start" type="button">들어가기</button>
+            <button id="btn-cover-menu" class="btn btn-secondary cover-menu" type="button" hidden>다른 상황 보기</button>
+          </div>
+          <p id="cover-footnote" class="cover-footnote">실제 사건을 바탕으로 장소와 물건, 대사를 새로 지었습니다. 언제든 그만둘 수 있어요.</p>
+        </div>
+      </div>
+    </section>
+
+    <div id="explore-bar" class="explore-bar" hidden>
+      <div id="explore-bar-inner" class="explore-bar-inner">
+        <p id="explore-hint" class="explore-hint"></p>
+        <div id="explore-bar-row" class="explore-bar-row">
+          <button id="btn-clues" class="btn btn-secondary clues-btn" type="button">찾은 단서</button>
+          <button id="btn-talk" class="btn btn-primary talk-btn" type="button" hidden>말하기</button>
+        </div>
+      </div>
+    </div>
+
+    <section id="dialogue" class="dialogue-wrap" hidden>
+      <div id="dialogue-box" class="dialogue-box" role="button" tabindex="0" aria-label="대화 진행">
+        <p id="dialogue-speaker" class="dialogue-speaker" hidden></p>
+        <p id="dialogue-text" class="dialogue-text"></p>
+        <span id="dialogue-next" class="dialogue-next" aria-hidden="true" hidden></span>
+      </div>
+      <div id="choice-list" class="choice-list" hidden></div>
+    </section>
+
+    <section id="clue-drawer" class="drawer-backdrop" hidden aria-modal="true" role="dialog" aria-labelledby="clue-drawer-title">
+      <div class="drawer-panel">
+        <div class="drawer-header">
+          <h2 id="clue-drawer-title" class="drawer-title">찾은 단서</h2>
+        </div>
+        <div id="clue-drawer-list" class="drawer-list"></div>
+        <button id="btn-clues-close" class="btn btn-secondary drawer-close" type="button">닫기</button>
+      </div>
+    </section>
+
+    <section id="gameover-screen" class="gameover-screen" hidden aria-labelledby="gameover-title">
+      <div class="gameover-inner">
+        <div class="gameover-label">
+          <h2 id="gameover-title" class="gameover-title" tabindex="-1"></h2>
+          <p id="gameover-reason" class="gameover-reason"></p>
+        </div>
+        <p id="gameover-hint" class="gameover-hint"></p>
+        <p id="gameover-note" class="gameover-note"></p>
+        <div class="gameover-actions">
+          <button id="btn-gameover-retry" class="btn btn-primary" type="button"></button>
+          <button id="btn-gameover-restart" class="btn btn-secondary" type="button"></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="ending-screen" class="ending-screen" hidden role="button" tabindex="0" aria-label="다음으로 넘기기">
+      <div id="reveal-photo-wrap" class="reveal-photo-wrap" hidden>
+        <img id="reveal-photo" class="reveal-photo" alt="">
+      </div>
+      <p id="ending-text" class="ending-text"></p>
+    </section>
+
+    <section id="case-screen" class="info-screen case-screen" hidden aria-labelledby="case-title">
+      <div class="info-inner">
+        <h2 id="case-title" class="info-title" tabindex="-1">실제로 있었던 사건입니다</h2>
+        <div id="case-lines" class="case-lines"></div>
+        <p id="case-source" class="case-source"></p>
+        <div class="info-actions">
+          <button id="btn-case-next" class="btn btn-primary" type="button">기억할 점 보기</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="points-screen" class="info-screen points-screen" hidden aria-labelledby="points-title">
+      <div class="info-inner">
+        <h2 id="points-title" class="info-title" tabindex="-1">이 사건에서 기억할 점</h2>
+        <ol id="points-list" class="points-list"></ol>
+        <div class="info-actions">
+          <button id="btn-points-next" class="btn btn-primary" type="button">다음으로</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="final-screen" class="final-screen" hidden aria-labelledby="final-headline">
+      <article class="final-card">
+        <p id="final-label" class="final-label">오늘의 한 문장</p>
+        <h2 id="final-headline" class="final-headline">믿을지 말지보다, 떨어뜨려 놓고 신고 먼저.</h2>
+        <ul id="final-lines" class="final-lines"></ul>
+        <div id="final-photo" class="final-photo" aria-hidden="true">
+          <span class="final-tape" aria-hidden="true"></span>
+          <img id="final-photo-img" class="final-photo-img" alt="">
+        </div>
+        <div id="final-note-row" class="final-note-row" hidden>
+          <p id="final-learned-note" class="final-learned-note" hidden>내가 할 수 있는 것에 적었어요.</p>
+          <span id="final-stamp" class="final-stamp" aria-hidden="true" hidden>수첩에 적음</span>
+        </div>
+        <div class="final-actions">
+          <button id="btn-restart" class="btn btn-paper final-restart" type="button">처음부터 다시 하기</button>
+          <button id="btn-final-menu" class="btn btn-paper-secondary final-menu" type="button" hidden>다른 상황 보기</button>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="story.js"></script>
+  <script src="art.js"></script>
+  <script src="sfx.js"></script>
+  <script src="man_act.js"></script>
+  <script src="surface_art.js"></script>
+  <script src="surface.js"></script>
+  <script src="room.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
